@@ -160,7 +160,7 @@ export class SendingService {
     let resendEmailId: string;
     try {
       const sent = await this.emailProvider.send({
-        from: `${from.name ?? ""} <${from.address}>`,
+        from: from.name ? `${from.name} <${from.address}>` : from.address,
         to: params.to,
         cc: params.cc,
         bcc: params.bcc,
@@ -183,6 +183,7 @@ export class SendingService {
             await this.threadRepository.insertOne(newThreadDoc as any);
             newThreadDoc = null;
           }
+
           await this.messageRepository.insertOne({
             _id: new ObjectId().toString(),
             id: messageId,
@@ -209,7 +210,10 @@ export class SendingService {
             updatedAt: new Date(),
           } as any);
         } catch (recordError) {
-          console.error("Could not record failed outbound message:", recordError);
+          console.error(
+            "Could not record failed outbound message:",
+            recordError,
+          );
         }
       }
 

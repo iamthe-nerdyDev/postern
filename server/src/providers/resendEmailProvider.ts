@@ -56,7 +56,7 @@ export class ResendEmailProvider implements EmailProvider {
 
     const { data, error } = response as any;
     if (!data || !data.id) {
-      const reason = error?.message || "Unknown error";
+      const reason = error?.message || data?.message || "Unknown error";
       throw new Error(`Resend send failed: ${reason}`);
     }
 
