@@ -1,0 +1,42 @@
+{
+  "name": "postern-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Postern backend: Hono + MongoDB",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "lint": "tsc --noEmit",
+    "format": "prettier --write src"
+  },
+  "dependencies": {
+    "@agendajs/mongo-backend": "4.0.6",
+    "@hono/node-server": "2.2.0",
+    "@hono/zod-validator": "0.9.3",
+    "@simplewebauthn/server": "^14.2.1",
+    "agenda": "6.2.9",
+    "argon2": "0.45.0",
+    "dotenv": "18.0.10",
+    "hono": "5.0.0",
+    "html-to-text": "10.0.0",
+    "ioredis": "^5.11.1",
+    "mongodb": "7.10.0",
+    "resend": "6.44.0",
+    "sanitize-html": "2.18.0",
+    "web-push": "4.0.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/sanitize-html": "^2.16.2",
+    "eslint": "^9.39.5",
+    "ioredis-mock": "^8.13.1",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  }
+}
