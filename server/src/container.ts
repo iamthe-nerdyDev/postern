@@ -77,7 +77,7 @@ export async function buildContainer(config: Config): Promise<Container> {
   const client = new MongoClient(config.mongodbUri);
   await client.connect();
 
-  const db = client.db(config.mongodbDb);
+  const db = client.db();
 
   await new IndexInitializer(db).ensure();
 

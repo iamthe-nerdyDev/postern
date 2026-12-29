@@ -8,7 +8,6 @@ export class Config {
   readonly appUrl: string;
   readonly port: number;
   readonly mongodbUri: string;
-  readonly mongodbDb: string;
   readonly redisUrl?: string;
   readonly resendApiKey: string;
   readonly resendWebhookSecret?: string;
@@ -33,7 +32,6 @@ export class Config {
     appUrl: string;
     port: number;
     mongodbUri: string;
-    mongodbDb: string;
     redisUrl?: string;
     resendApiKey: string;
     resendWebhookSecret?: string;
@@ -57,7 +55,6 @@ export class Config {
     this.appUrl = values.appUrl;
     this.port = values.port;
     this.mongodbUri = values.mongodbUri;
-    this.mongodbDb = values.mongodbDb;
     this.redisUrl = values.redisUrl;
     this.resendApiKey = values.resendApiKey;
     this.resendWebhookSecret = values.resendWebhookSecret;
@@ -98,10 +95,10 @@ export class Config {
           .optional()
           .default("3000")
           .transform((v) => Number(v)),
-        MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
-        MONGODB_DB: z.string().default("postern"),
+        MONGODB_URI: z.string().url().min(1, "MONGODB_URI is required"),
         REDIS_URL: z
           .string()
+          .url()
           .optional()
           .transform((v) => (v && v.trim() ? v.trim() : undefined))
           .refine(
@@ -192,7 +189,6 @@ export class Config {
       appUrl: data.APP_URL,
       port: data.PORT,
       mongodbUri: data.MONGODB_URI,
-      mongodbDb: data.MONGODB_DB,
       redisUrl: data.REDIS_URL,
       resendApiKey: data.RESEND_API_KEY,
       resendWebhookSecret: data.RESEND_WEBHOOK_SECRET,

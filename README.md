@@ -97,7 +97,6 @@ at startup and exits with a clear message naming any that are missing.
 | `APP_URL`               | yes      | Public https URL of the app, e.g. `https://mail.example.com`.                                             |
 | `PORT`                  | no       | HTTP port. Default `3000`.                                                                                |
 | `MONGODB_URI`           | yes      | MongoDB connection string.                                                                                |
-| `MONGODB_DB`            | no       | Database name. Default `postern`.                                                                         |
 | `RESEND_API_KEY`        | yes      | Resend API key with full access.                                                                          |
 | `RESEND_WEBHOOK_SECRET` | no       | Signing secret (`whsec_...`); optional, verifies webhooks when set.                                       |
 | `SENDING_DOMAIN`        | yes      | Verified domain, no `@`, e.g. `mail.example.com`.                                                         |
