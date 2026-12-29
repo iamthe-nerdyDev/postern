@@ -670,7 +670,7 @@ export function ContactsPage() {
             >
               {query
                 ? "Try a different search."
-                : "Save the people and teams you email often. They will autocomplete in the composer."}
+                : "Save the people and teams you email often."}
             </Empty>
           </div>
         ) : (

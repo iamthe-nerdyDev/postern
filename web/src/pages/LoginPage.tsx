@@ -62,7 +62,7 @@ export function LoginPage() {
         <ThemeToggle />
       </div>
 
-      <div className="relative mx-auto grid min-h-dvh w-full max-w-[1320px] gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.06fr)_minmax(420px,0.94fr)] lg:gap-8 lg:p-8">
+      <div className="relative mx-auto grid min-h-dvh w-full max-w-[1320px] gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.06fr)_minmax(420px,0.94fr)] lg:gap-8 lg:p-8">
         <aside className="relative hidden flex-col justify-between overflow-hidden rounded-[28px] border border-border-button-default bg-background-primary-default p-10 lg:flex">
           <PosternLogo markClassName="size-7" />
 
