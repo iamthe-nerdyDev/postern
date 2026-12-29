@@ -1,5 +1,5 @@
 import { BaseRepository } from "./base";
-import { Db, Document } from "mongodb";
+import { Db, Document, ObjectId } from "mongodb";
 import { docId } from "../db";
 
 export interface ContactDocument extends Document {
@@ -85,8 +85,9 @@ export class ContactRepository extends BaseRepository<ContactDocument> {
 
   async removeMany(ids: string[]): Promise<number> {
     const result = await this.collection.deleteMany({
-      _id: { $in: ids.map(docId) },
+      _id: { $in: ids.map((id) => new ObjectId(id)) },
     });
+
     return result.deletedCount;
   }
 }
