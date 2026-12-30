@@ -86,10 +86,18 @@ describe("PushService.notifyNewMessage", () => {
     personal: {
       id: "personal",
       type: "personal",
+      address: "one@example.com",
+      displayName: "One",
       ownerUserId: "u1",
       memberUserIds: [],
     },
-    group: { id: "group", type: "group", memberUserIds: ["u1", "u2", "u3"] },
+    group: {
+      id: "group",
+      type: "group",
+      address: "team@example.com",
+      displayName: "Support Team",
+      memberUserIds: ["u1", "u2", "u3"],
+    },
   };
 
   it("sends one notification per user even when several mailboxes matched", async () => {
@@ -112,12 +120,15 @@ describe("PushService.notifyNewMessage", () => {
     expect(count).toBe(2);
     expect(sent.filter((s) => s.endpoint === "u1-device")).toHaveLength(1);
     // u1 was a direct recipient via one mailbox, so no CC prefix.
-    expect(sent.find((s) => s.endpoint === "u1-device")!.payload.title).toBe(
-      "Sender",
-    );
+    const u1 = sent.find((s) => s.endpoint === "u1-device")!.payload;
+    expect(u1.title).toBe("Sender");
+    expect(u1.mailbox).toBe("One (one@example.com)");
+    expect(u1.body).toContain("In One (one@example.com): Hello");
     // u2 was only CC'd: title prefixed and tag points at the matching thread.
     const u2 = sent.find((s) => s.endpoint === "u2-device")!.payload;
     expect(u2.title).toBe("CC: Sender");
+    expect(u2.mailbox).toBe("Support Team (team@example.com)");
+    expect(u2.body).toContain("In Support Team (team@example.com): Hello");
     expect(u2.url).toBe("/t/t2");
     expect(u2.tag).toBe("t2");
   });
@@ -200,6 +211,7 @@ describe("PushService.notifyNewMessage", () => {
     });
     expect(count).toBe(1);
     expect(sent[0].payload.url).toBe("/t/t1");
+    expect(sent[0].payload.mailbox).toBe("One (one@example.com)");
   });
 
   it("deletes subscriptions when push answers 404 or 410", async () => {
@@ -217,6 +229,20 @@ describe("PushService.notifyNewMessage", () => {
     });
     expect(count).toBe(1);
     expect(sent.map((s) => s.endpoint)).toEqual(["ok"]);
+    expect(deleted).toEqual(["gone"]);
+  });
+
+  it("reports failed test deliveries instead of silently succeeding", async () => {
+    const { service, deleted } = makeService({
+      users,
+      mailboxes,
+      subscriptions: { u1: [sub("gone"), sub("broken")] },
+      failEndpoints: { gone: 410, broken: 500 },
+    });
+    const result = await service.sendTestNotification("u1");
+    expect(result.sent).toBe(0);
+    expect(result.failed).toBe(2);
+    expect(result.errors).toHaveLength(2);
     expect(deleted).toEqual(["gone"]);
   });
 });

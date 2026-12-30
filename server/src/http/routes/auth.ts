@@ -1,8 +1,8 @@
+import { AuthError, NotFoundError, ValidationError } from "../../errors";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { type Container } from "../../container";
 import { type AppUser } from "../types";
 import { zValidator } from "@hono/zod-validator";
-import { AuthError, ValidationError } from "../../errors";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -25,11 +25,7 @@ const passkeyLoginVerifySchema = z.object({
   response: z.record(z.any()),
 });
 
-function setSessionCookie(
-  c: any,
-  token: string,
-  container: Container,
-): void {
+function setSessionCookie(c: any, token: string, container: Container): void {
   c.header("Cache-Control", "no-store");
   setCookie(c, "session_token", token, {
     httpOnly: true,
@@ -126,6 +122,37 @@ export function authRoutes(container: Container): Hono {
     });
   });
 
+  // GET /api/auth/sessions
+  app.get("/sessions", async (c) => {
+    const { user, token } = await sessionUser(c);
+    const sessions = await container.authService.listSessions(user.id, token);
+    c.header("Cache-Control", "no-store");
+    return c.json({ sessions });
+  });
+
+  // DELETE /api/auth/sessions/:id
+  app.delete("/sessions/:id", async (c) => {
+    const { user } = await sessionUser(c);
+    const revoked = await container.authService.revokeSession(
+      user.id,
+      c.req.param("id"),
+    );
+
+    if (!revoked) throw new NotFoundError("Session not found");
+    return c.json({ ok: true });
+  });
+
+  // DELETE /api/auth/sessions
+  app.delete("/sessions", async (c) => {
+    const { user, token } = await sessionUser(c);
+    const { revoked } = await container.authService.revokeOtherSessions(
+      user.id,
+      token,
+    );
+
+    return c.json({ ok: true, revoked });
+  });
+
   // POST /api/auth/password
   app.post("/password", zValidator("json", changePasswordSchema), async (c) => {
     const token = getCookie(c, "session_token");
@@ -171,17 +198,17 @@ export function authRoutes(container: Container): Hono {
     if (!token) throw new AuthError("Authentication required");
     const user = await container.authService.getUserFromToken(token);
     if (!user) throw new AuthError("Authentication required");
-    return user;
+    return { user, token };
   }
 
   app.get("/passkeys", async (c) => {
-    const user = await sessionUser(c);
+    const { user } = await sessionUser(c);
     const passkeys = await container.passkeyService.listForUser(user.id);
     return c.json({ passkeys });
   });
 
   app.post("/passkeys/register/options", async (c) => {
-    const user = await sessionUser(c);
+    const { user } = await sessionUser(c);
     const options = await container.passkeyService.startRegistration(user.id);
     return c.json(options);
   });
@@ -190,7 +217,7 @@ export function authRoutes(container: Container): Hono {
     "/passkeys/register/verify",
     zValidator("json", passkeyRegisterVerifySchema),
     async (c) => {
-      const user = await sessionUser(c);
+      const { user } = await sessionUser(c);
       const { response, name } = c.req.valid("json");
       const passkey = await container.passkeyService.finishRegistration(
         user.id,
@@ -202,7 +229,7 @@ export function authRoutes(container: Container): Hono {
   );
 
   app.delete("/passkeys/:id", async (c) => {
-    const user = await sessionUser(c);
+    const { user } = await sessionUser(c);
     await container.passkeyService.deletePasskey(c.req.param("id"), user.id);
     return c.json({ ok: true });
   });
@@ -236,10 +263,10 @@ export function authRoutes(container: Container): Hono {
 
       let result;
       try {
-        result = await container.passkeyService.finishLogin(
-          response as any,
-          { ip, userAgent },
-        );
+        result = await container.passkeyService.finishLogin(response as any, {
+          ip,
+          userAgent,
+        });
       } catch (err) {
         if (err instanceof AuthError) {
           return c.json(

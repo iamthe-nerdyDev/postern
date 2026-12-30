@@ -3,6 +3,7 @@ export interface PushNotificationPayload {
   body: string;
   url: string;
   tag: string;
+  mailbox?: string;
 }
 
 export interface PushSubscription {

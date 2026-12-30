@@ -21,6 +21,15 @@ export function hashSessionToken(token: string): string {
   return createHmac("sha256", "postern-session").update(token).digest("hex");
 }
 
+export interface PublicSession {
+  id: string;
+  current: boolean;
+  createdAt: Date;
+  expiresAt: Date;
+  ip?: string;
+  userAgent?: string;
+}
+
 export interface AuthServiceDeps {
   userRepository: UserRepository;
   sessionRepository: SessionRepository;
@@ -135,8 +144,6 @@ export class AuthService {
       action?: string;
     } = {},
   ): Promise<{ user: User; token: string }> {
-    await this.sessionRepository.revokeUserSessions(userDoc.id);
-
     const token = randomBytes(SESSION_TOKEN_BYTES).toString("hex");
     const tokenHash = hashSessionToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
@@ -182,6 +189,69 @@ export class AuthService {
   async logout(token: string): Promise<void> {
     const tokenHash = hashSessionToken(token);
     await this.sessionRepository.revokeSession(tokenHash);
+  }
+
+  async listSessions(
+    userId: string,
+    currentToken: string,
+  ): Promise<PublicSession[]> {
+    const now = new Date();
+    const currentHash = hashSessionToken(currentToken);
+    const sessions = await this.sessionRepository.findByUser(userId);
+
+    return sessions
+      .filter((session) => session.expiresAt > now)
+      .map((session) => ({
+        id: session.id || String(session._id),
+        current: session.tokenHash === currentHash,
+        createdAt: session.createdAt,
+        expiresAt: session.expiresAt,
+        ip: session.ip,
+        userAgent: session.userAgent,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.current) - Number(a.current) ||
+          b.createdAt.getTime() - a.createdAt.getTime(),
+      );
+  }
+
+  async revokeSession(userId: string, sessionId: string): Promise<boolean> {
+    const revoked = await this.sessionRepository.revokeSessionForUser(
+      sessionId,
+      userId,
+    );
+    if (!revoked) return false;
+
+    await this.auditLogRepository.create({
+      actorUserId: userId,
+      action: "user.revokeSession",
+      targetType: "session",
+      targetId: sessionId,
+    });
+
+    return true;
+  }
+
+  async revokeOtherSessions(
+    userId: string,
+    currentToken: string,
+  ): Promise<{ revoked: number }> {
+    const currentHash = hashSessionToken(currentToken);
+    const revoked = await this.sessionRepository.revokeOtherUserSessions(
+      userId,
+      currentHash,
+    );
+
+    await this.auditLogRepository.create({
+      actorUserId: userId,
+      action: "user.revokeOtherSessions",
+      targetType: "user",
+      targetId: userId,
+      meta: { revoked },
+    });
+
+    return { revoked };
   }
 
   async getUserFromToken(token: string): Promise<User | null> {

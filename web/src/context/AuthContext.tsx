@@ -6,7 +6,12 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type AppUser } from "../lib/api";
+import {
+  api,
+  ApiError,
+  setUnauthorizedHandler,
+  type AppUser,
+} from "../lib/api";
 import { signInWithPasskey } from "../lib/passkeys";
 
 interface AuthState {
@@ -46,6 +51,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh();
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      queryClient.clear();
+      setUser(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [queryClient]);
 
   async function login(email: string, password: string) {
     const { user } = await api.login(email, password);

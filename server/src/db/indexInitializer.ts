@@ -1,4 +1,5 @@
 import { Db } from "mongodb";
+import { parseMessageIds } from "../services/emailHeaders";
 
 export class IndexInitializer {
   constructor(private db: Db) {}
@@ -153,6 +154,7 @@ export class IndexInitializer {
       this.db
         .collection("sessions")
         .createIndex({ tokenHash: 1 }, { unique: true }),
+      this.db.collection("sessions").createIndex({ userId: 1, createdAt: -1 }),
       this.db
         .collection("sessions")
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
@@ -200,5 +202,87 @@ export class IndexInitializer {
           { unique: true, sparse: true },
         ),
     ]);
+
+    await this.repairThreadMetadata();
+    await this.repairSentThreadStates();
+  }
+
+  private async repairThreadMetadata(): Promise<void> {
+    const counts = await this.db
+      .collection("messages")
+      .aggregate<{ _id: string | null; count: number }>([
+        { $group: { _id: "$threadId", count: { $sum: 1 } } },
+      ])
+      .toArray()
+      .catch(() => []);
+
+    const countByThread = new Map<string, number>();
+    for (const row of counts) {
+      if (typeof row._id === "string") countByThread.set(row._id, row.count);
+    }
+
+    const threads = await this.db
+      .collection("threads")
+      .find({}, { projection: { messageCount: 1, rfcMessageIds: 1 } })
+      .toArray()
+      .catch(() => []);
+
+    const operations: Record<string, unknown>[] = [];
+    for (const thread of threads) {
+      const id = String(thread._id);
+      const expectedCount = countByThread.get(id) ?? 0;
+      const currentIds = Array.isArray(thread.rfcMessageIds)
+        ? thread.rfcMessageIds
+        : [];
+      const normalizedIds = parseMessageIds(currentIds);
+      const idsChanged =
+        JSON.stringify(normalizedIds) !== JSON.stringify(currentIds);
+
+      const set: Record<string, unknown> = {};
+      if (thread.messageCount !== expectedCount) {
+        set.messageCount = expectedCount;
+      }
+      if (idsChanged) set.rfcMessageIds = normalizedIds;
+
+      if (Object.keys(set).length > 0) {
+        operations.push({
+          updateOne: {
+            filter: { _id: thread._id },
+            update: { $set: set },
+          },
+        });
+      }
+    }
+
+    if (operations.length > 0) {
+      await this.db
+        .collection("threads")
+        .bulkWrite(operations as any, { ordered: false });
+    }
+  }
+
+  private async repairSentThreadStates(): Promise<void> {
+    const latest = await this.db
+      .collection("messages")
+      .aggregate<{ _id: string; direction: string }>([
+        { $sort: { occurredAt: 1, _id: 1 } },
+        { $group: { _id: "$threadId", direction: { $last: "$direction" } } },
+      ])
+      .toArray()
+      .catch(() => []);
+
+    const outboundThreadIds = latest
+      .filter((row) => row.direction === "out" && typeof row._id === "string")
+      .map((row) => row._id);
+
+    if (outboundThreadIds.length === 0) return;
+
+    await this.db
+      .collection("threadStates")
+      .updateMany(
+        { threadId: { $in: outboundThreadIds }, isRead: false },
+        { $set: { isRead: true, updatedAt: new Date() } },
+      )
+      .catch(() => {});
   }
 }

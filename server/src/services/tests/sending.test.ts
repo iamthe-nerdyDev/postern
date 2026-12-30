@@ -70,6 +70,7 @@ describe("SendingService", () => {
     expect(messages[0].status).toBe("sent");
     expect(updates).toHaveLength(1);
     expect(states).toHaveLength(1);
+    expect(states[0].patch.isRead).toBe(true);
   });
 
   it("records a failed immediate send as one thread with a failed message", async () => {
@@ -80,6 +81,7 @@ describe("SendingService", () => {
       "provider rejected",
     );
     expect(threads.size).toBe(1);
+    expect(threads.get([...threads.keys()][0])?.messageCount).toBe(1);
     expect(messages).toHaveLength(1);
     expect(messages[0].status).toBe("failed");
     expect(messages[0].statusReason).toBe("provider rejected");

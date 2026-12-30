@@ -42,6 +42,7 @@ export function App() {
         <Route path="/trash" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
         <Route path="/archived" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
         <Route path="/starred" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
+        <Route path="/sent" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
         <Route path="/settings" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
         <Route path="/t/:threadId" element={user ? <MailRoute /> : <Navigate to="/login" replace />} />
         <Route path="/drafts" element={user ? <DraftsPage /> : <Navigate to="/login" replace />} />

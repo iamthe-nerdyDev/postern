@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { queryKeys } from "../lib/query";
 import { Sidebar } from "../components/Sidebar";
 import { TopBar } from "../components/TopBar";
+import { PullToRefresh } from "../components/PullToRefresh";
 import { ThreadView } from "../components/ThreadView";
 import { useSettings } from "../context/SettingsModal";
 import { useSidebar } from "../context/SidebarContext";
@@ -12,6 +13,7 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 
 export function ThreadPage() {
   const { threadId } = useParams<{ threadId: string }>();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const { openSettings } = useSettings();
@@ -26,6 +28,7 @@ export function ThreadPage() {
   const fromTrash = fromParam === "trash";
   const fromArchived = fromParam === "archived";
   const fromStarred = fromParam === "starred";
+  const fromSent = fromParam === "sent";
 
   useEffect(() => {
     function onTourSidebar(e: Event) {
@@ -55,7 +58,9 @@ export function ThreadPage() {
         ? "/archived"
         : fromStarred
           ? "/starred"
-          : "/";
+          : fromSent
+            ? "/sent"
+            : "/";
     const q = params.toString();
     navigate(`${base}${q ? `?${q}` : ""}`);
   }
@@ -107,11 +112,25 @@ export function ThreadPage() {
           sidebarCollapsed={sidebarCollapsed}
         />
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <PullToRefresh
+          disabled={!threadId}
+          onRefresh={async () => {
+            if (!threadId) return;
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.thread(threadId),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.messages(threadId),
+              }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.mailboxes }),
+            ]);
+          }}
+        >
           <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">
             {threadId && <ThreadView threadId={threadId} onClose={goBack} />}
           </div>
-        </div>
+        </PullToRefresh>
       </div>
     </div>
   );

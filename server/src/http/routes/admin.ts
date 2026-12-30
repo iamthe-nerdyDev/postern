@@ -94,9 +94,7 @@ export function adminRoutes(
   });
 
   // Groups
-  async function validateGroupMemberIds(
-    ids: string[],
-  ): Promise<string[]> {
+  async function validateGroupMemberIds(ids: string[]): Promise<string[]> {
     const unique = [...new Set(ids)];
     for (const id of unique) {
       const member = await container.userRepository.findById(id);
@@ -251,7 +249,9 @@ export function adminRoutes(
       let nextOwner = group.ownerUserId ?? null;
       if (props.ownerUserId !== undefined) {
         if (props.ownerUserId) {
-          const owner = await container.userRepository.findById(props.ownerUserId);
+          const owner = await container.userRepository.findById(
+            props.ownerUserId,
+          );
           if (!owner || !owner.isActive) {
             throw new ValidationError("Group admin was not found");
           }
@@ -311,7 +311,8 @@ export function adminRoutes(
     }
 
     const threads = await container.threadRepository.findByMailbox(id);
-    const scheduled = await container.scheduledMessageRepository.findByMailbox(id);
+    const scheduled =
+      await container.scheduledMessageRepository.findByMailbox(id);
     for (const item of scheduled) {
       await container.backgroundJobs
         .cancelScheduledMessage(item.id, item.agendaJobId)
@@ -430,7 +431,10 @@ export function adminRoutes(
         );
 
         if (!already) {
-          await container.receivingService.processReceivedEmail(e.id);
+          await container.receivingService.processReceivedEmail(e.id, {
+            notify: false,
+          });
+
           imported++;
         }
       } catch {

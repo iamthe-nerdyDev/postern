@@ -56,8 +56,8 @@ export function pushRoutes(
   // POST /api/push/test
   app.post("/test", async (c) => {
     const user = c.get("user");
-    const sent = await container.pushService.sendTestNotification(user.id);
-    return c.json({ ok: true, sent });
+    const result = await container.pushService.sendTestNotification(user.id);
+    return c.json({ ok: true, ...result });
   });
 
   return app;

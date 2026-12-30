@@ -27,6 +27,35 @@ export class MessageRepository extends BaseRepository<MessageDocument> {
     return this.findOne({ mailboxId, resendEmailId });
   }
 
+  async countByThread(threadId: string): Promise<number> {
+    return this.collection.countDocuments({ threadId });
+  }
+
+  async countByThreadIds(threadIds: string[]): Promise<Map<string, number>> {
+    if (threadIds.length === 0) return new Map();
+    const rows = await this.collection
+      .aggregate<{ _id: string; count: number }>([
+        { $match: { threadId: { $in: threadIds } } },
+        { $group: { _id: "$threadId", count: { $sum: 1 } } },
+      ])
+      .toArray();
+    return new Map(rows.map((row) => [row._id, row.count]));
+  }
+
+  async latestDirectionByThreadIds(
+    threadIds: string[],
+  ): Promise<Map<string, Message["direction"]>> {
+    if (threadIds.length === 0) return new Map();
+    const rows = await this.collection
+      .aggregate<{ _id: string; direction: Message["direction"] }>([
+        { $match: { threadId: { $in: threadIds } } },
+        { $sort: { occurredAt: 1, _id: 1 } },
+        { $group: { _id: "$threadId", direction: { $last: "$direction" } } },
+      ])
+      .toArray();
+    return new Map(rows.map((row) => [row._id, row.direction]));
+  }
+
   async deleteByThread(threadId: string): Promise<void> {
     await this.collection.deleteMany({ threadId });
   }

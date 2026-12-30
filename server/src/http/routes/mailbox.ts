@@ -2,7 +2,7 @@ import {
   emptyCategoryUnread,
   summarizeMailboxUnread,
 } from "../../services/unreadCounts";
-import { NotFoundError, ValidationError } from "../../errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../errors";
 import { type AppVariables } from "../types";
 import { type Container } from "../../container";
 import { Hono } from "hono";
@@ -54,6 +54,49 @@ export function mailboxRoutes(
     );
 
     return c.json({ mailboxes: result });
+  });
+
+  // POST /api/mailboxes/:id/sync
+  app.post("/:id/sync", async (c) => {
+    const user = c.get("user");
+    const mailbox = await container.mailboxRepository.findById(
+      c.req.param("id"),
+    );
+    if (!mailbox || !mailbox.isActive) {
+      throw new NotFoundError("Mailbox not found");
+    }
+
+    if (!container.permissionService.canViewMailbox(user, mailbox)) {
+      throw new ForbiddenError("Cannot access this mailbox");
+    }
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({ maxImported: z.number().int().min(1).max(500).optional() })
+      .safeParse(body ?? {});
+
+    if (!parsed.success)
+      throw new ValidationError("maxImported must be an integer from 1 to 500");
+
+    const result = await container.receivingService.syncMailboxHistory(
+      mailbox.id,
+      { maxImported: parsed.data.maxImported ?? 100 },
+    );
+
+    await container.auditLogRepository.create({
+      actorUserId: user.id,
+      action: "mailbox.sync",
+      targetType: "mailbox",
+      targetId: mailbox.id,
+      meta: result,
+    });
+
+    return c.json({
+      ok: true,
+      mailboxId: mailbox.id,
+      address: mailbox.address,
+      ...result,
+    });
   });
 
   // PATCH /api/mailboxes/:id/mute

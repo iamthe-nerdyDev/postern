@@ -19,7 +19,7 @@ declare module "web-push" {
     options?: {
       TTL?: number;
       topic?: string;
-      urgent?: boolean;
+      urgency?: "very-low" | "low" | "normal" | "high";
       contentEncoding?: string;
       headers?: Record<string, string>;
     },

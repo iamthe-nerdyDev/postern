@@ -68,7 +68,7 @@ function sanitizeForMeasure(html: string): string {
 const MEASURE_STYLES = `
   :host { display: block; }
   .email-measure-root {
-    padding: 2px 0;
+    padding: 20px 24px;
     font-family: "DM Sans Variable", "DM Sans", system-ui, -apple-system, sans-serif;
     font-size: 16px;
     line-height: 1.5;
@@ -87,7 +87,7 @@ const MEASURE_STYLES = `
 const FRAME_STYLES = `
   <style>
     html, body { margin: 0; padding: 0; }
-    body { padding: 2px 0; font-family: "DM Sans Variable", "DM Sans", system-ui, -apple-system, sans-serif; font-size: 16px; line-height: 1.5; color: #0f172a; background: #ffffff; word-wrap: break-word; overflow-wrap: anywhere; }
+    body { padding: 20px 24px; font-family: "DM Sans Variable", "DM Sans", system-ui, -apple-system, sans-serif; font-size: 16px; line-height: 1.5; color: #0f172a; background: #ffffff; word-wrap: break-word; overflow-wrap: anywhere; }
     a { color: #2563eb; }
     img { max-width: 100%; height: auto; }
     blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #e2e8f0; color: #64748b; }

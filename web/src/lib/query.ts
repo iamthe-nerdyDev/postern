@@ -28,6 +28,7 @@ export const queryKeys = {
   scheduledMessage: (id: string) => ["scheduled", id] as const,
   signatures: ["signatures"] as const,
   passkeys: ["passkeys"] as const,
+  sessions: ["sessions"] as const,
   aiStatus: ["ai", "status"] as const,
   aiSettings: ["ai", "settings"] as const,
   adminUsers: ["admin", "users"] as const,

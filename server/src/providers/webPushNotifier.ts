@@ -27,6 +27,10 @@ export class WebPushNotifier implements PushNotifier {
         },
       },
       JSON.stringify(payload),
+      {
+        TTL: 24 * 60 * 60,
+        urgency: "high",
+      },
     );
   }
 }

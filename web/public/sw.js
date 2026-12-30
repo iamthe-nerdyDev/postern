@@ -1,11 +1,21 @@
 /* Postern service worker: installable PWA shell, offline/error fallback, web push notifications + app badge. */
-const CACHE_NAME = "postern-offline-v1";
+const CACHE_NAME = "postern-offline-v2";
+const OFFLINE_URL = "/offline.html";
+const OFFLINE_ASSETS = [
+  OFFLINE_URL,
+  "/fonts/bricolage-grotesque-latin-opsz-normal.woff2",
+  "/fonts/dm-sans-latin-opsz-normal.woff2",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.add(new Request("/offline.html", { cache: "reload" })))
+      .then((cache) =>
+        cache.addAll(
+          OFFLINE_ASSETS.map((url) => new Request(url, { cache: "reload" })),
+        ),
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -33,7 +43,7 @@ self.addEventListener("fetch", (event) => {
         try {
           return await fetch(request);
         } catch (error) {
-          const cached = await caches.match("/offline.html");
+          const cached = await caches.match(OFFLINE_URL);
           if (cached) return cached;
           return new Response(
             "<!doctype html><meta charset=\"utf-8\"><title>Postern</title><p>Can't reach the Postern server. Check your connection and try again.</p>",
@@ -48,7 +58,55 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/p/")) return;
   if (url.pathname === "/sw.js") return;
 
+  if (url.pathname.startsWith("/fonts/")) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetch(request))
+    );
+    return;
+  }
+
   event.respondWith(fetch(request));
+});
+
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding)
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const raw = atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let key = event.oldSubscription?.options?.applicationServerKey;
+        if (!key) {
+          const response = await fetch("/api/config", { cache: "no-store" });
+          if (!response.ok) return;
+          const config = await response.json();
+          if (!config.vapidPublicKey) return;
+          key = urlBase64ToUint8Array(config.vapidPublicKey);
+        }
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(subscription.toJSON()),
+        });
+      } catch {
+        /* The app will prompt to re-enable notifications if this fails. */
+      }
+    })()
+  );
 });
 
 function updateBadge(count) {
@@ -77,7 +135,7 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     tag: data.tag,
     renotify: Boolean(data.tag),
-    data: { url: data.url || "/" },
+    data: { url: data.url || "/", mailbox: data.mailbox || "" },
     icon: "/icon-192.png",
     badge: "/badge-72.png",
   };

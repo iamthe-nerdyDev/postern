@@ -1,5 +1,12 @@
+import {
+  EmailProvider,
+  SentEmailContent,
+  SentEmailSummary,
+} from "../providers/emailProvider";
 import { type PushMailContext, type PushService } from "./push";
+import { getHeader, parseMessageIds } from "./emailHeaders";
 import { UnroutedEmailRepository } from "../repositories/unroutedEmail";
+import { Address, OutboundStatus } from "../domain/entities";
 import { ThreadStateRepository } from "../repositories/threadState";
 import { AuditLogRepository } from "../repositories/auditLog";
 import { MessageRepository } from "../repositories/message";
@@ -8,10 +15,8 @@ import { RecipientResolver } from "./recipientResolver";
 import { sanitizeEmailHtml } from "./sanitize";
 import { ThreadRepository } from "../repositories/thread";
 import { ThreadingService } from "./threading";
-import { EmailProvider } from "../providers/emailProvider";
 import { htmlToText } from "html-to-text";
 import { ObjectId } from "mongodb";
-import { Address } from "../domain/entities";
 
 export interface ReceivingServiceDeps {
   emailProvider: EmailProvider;
@@ -47,7 +52,10 @@ export class ReceivingService {
     this.pushService = deps.pushService;
   }
 
-  async processReceivedEmail(emailId: string): Promise<void> {
+  async processReceivedEmail(
+    emailId: string,
+    options: { notify?: boolean; mailboxId?: string } = {},
+  ): Promise<void> {
     const received = await this.emailProvider.getReceivedEmail(emailId);
     if (!received) return;
 
@@ -62,24 +70,33 @@ export class ReceivingService {
     const html = received.html ? sanitizeEmailHtml(received.html) : null;
     const text = received.text ?? null;
     const plainText = text ?? (html ? htmlToText(html) : "");
-    const headers = received.headers ?? {};
-    const messageId = headers["message-id"] || headers["Message-ID"] || "";
-
-    const rfcMessageId = messageId.replace(/[<>]/g, "");
-    const inReplyTo = headers["in-reply-to"]?.replace(/[<>]/g, "");
-    const references = (headers["references"]?.split(/\s+/) ?? [])
-      .map((r) => r.replace(/[<>]/g, ""))
-      .filter(Boolean);
+    const headers = (received.headers ?? {}) as Record<string, unknown>;
+    const rfcMessageId =
+      parseMessageIds(getHeader(headers, "message-id"))[0] ?? "";
+    const inReplyTo = parseMessageIds(getHeader(headers, "in-reply-to"))[0];
+    const references = parseMessageIds(getHeader(headers, "references"));
 
     const mailboxes = await this.mailboxRepository.find({ isActive: true });
     const mailboxAddresses = mailboxes.map((m) => m.address);
 
-    const recipients = this.recipientResolver.resolve({
+    let recipients = this.recipientResolver.resolve({
       mailboxAddresses,
       to: to.map((a) => a.address),
       cc: cc.map((a) => a.address),
       envelopeRecipient: received.envelope?.recipient,
     });
+
+    if (options.mailboxId) {
+      const target = mailboxes.find((m) => m.id === options.mailboxId);
+      if (!target) return;
+
+      const targetAddress = target.address.toLowerCase();
+      recipients = recipients.filter(
+        (r) => r.mailboxAddress.toLowerCase() === targetAddress,
+      );
+
+      if (recipients.length === 0) return;
+    }
 
     if (recipients.length === 0) {
       await this.unroutedEmailRepository.insertOne({
@@ -152,8 +169,10 @@ export class ReceivingService {
           subject,
           normalizedSubject,
           participants,
-          rfcMessageIds: [rfcMessageId, ...references].filter(Boolean),
-          messageCount: 1,
+          rfcMessageIds: [
+            ...new Set([rfcMessageId, ...references].filter(Boolean)),
+          ],
+          messageCount: 0,
           snippet,
           lastMessageAt: now,
           createdAt: now,
@@ -178,12 +197,12 @@ export class ReceivingService {
       const allRfcIds = threadDoc
         ? [
             ...new Set([
-              ...threadDoc.rfcMessageIds,
+              ...parseMessageIds(threadDoc.rfcMessageIds),
               rfcMessageId,
               ...references,
             ]),
           ]
-        : [rfcMessageId, ...references].filter(Boolean);
+        : [...new Set([rfcMessageId, ...references].filter(Boolean))];
 
       await this.messageRepository.insertOne({
         _id: new ObjectId().toString(),
@@ -222,10 +241,13 @@ export class ReceivingService {
         updatedAt: now,
       } as any);
 
+      const previousLastMessageAt = threadDoc?.lastMessageAt;
+      const isNewest = !previousLastMessageAt || now >= previousLastMessageAt;
+
       await this.threadRepository.updateLastMessage(finalThreadId, {
-        lastMessageAt: now,
+        lastMessageAt: isNewest ? now : previousLastMessageAt,
         messageCount: (threadDoc?.messageCount ?? 0) + 1,
-        snippet,
+        snippet: isNewest ? snippet : (threadDoc?.snippet ?? snippet),
         participants: allParticipants,
         rfcMessageIds: allRfcIds,
       });
@@ -246,7 +268,7 @@ export class ReceivingService {
       });
     }
 
-    if (pushContexts.length > 0) {
+    if (pushContexts.length > 0 && options.notify !== false) {
       try {
         await this.pushService.notifyNewMessage({
           contexts: pushContexts,
@@ -270,6 +292,401 @@ export class ReceivingService {
         recipientCount: recipients.length,
       },
     });
+  }
+
+  async syncMailboxHistory(
+    mailboxId: string,
+    options: { maxImported?: number; maxScanned?: number } = {},
+  ): Promise<{
+    imported: number;
+    skipped: number;
+    failed: number;
+    scanned: number;
+    hasMore: boolean;
+  }> {
+    const mailbox = await this.mailboxRepository.findById(mailboxId);
+    if (!mailbox) throw new Error("Mailbox not found");
+
+    const maxImported = Math.max(1, Math.min(options.maxImported ?? 100, 500));
+    const maxScanned = Math.max(
+      maxImported,
+      Math.min(options.maxScanned ?? 5000, 10000),
+    );
+    const pageSize = 100;
+
+    let after: string | undefined;
+    let imported = 0;
+    let skipped = 0;
+    let failed = 0;
+    let scanned = 0;
+    let receivedHasMore = false;
+    let sentHasMore = false;
+
+    while (scanned < maxScanned && imported < maxImported) {
+      const page = await this.emailProvider.listReceivedEmailsForRecipient({
+        recipient: mailbox.address,
+        limit: pageSize,
+        after,
+      });
+
+      if (page.emails.length === 0) {
+        receivedHasMore = false;
+        break;
+      }
+
+      let stoppedEarly = false;
+      for (let i = 0; i < page.emails.length; i++) {
+        if (scanned >= maxScanned || imported >= maxImported) {
+          stoppedEarly = true;
+          break;
+        }
+
+        const email = page.emails[i];
+        scanned++;
+        after = email.id;
+
+        const existing =
+          await this.messageRepository.findByMailboxAndResendEmailId(
+            mailbox.id,
+            email.id,
+          );
+        if (existing) {
+          skipped++;
+          continue;
+        }
+
+        try {
+          await this.processReceivedEmail(email.id, {
+            notify: false,
+            mailboxId: mailbox.id,
+          });
+
+          const stored =
+            await this.messageRepository.findByMailboxAndResendEmailId(
+              mailbox.id,
+              email.id,
+            );
+
+          if (stored) imported++;
+          else skipped++;
+        } catch (err) {
+          failed++;
+          console.error(
+            `Failed to sync received email ${email.id} for ${mailbox.address}:`,
+            err,
+          );
+        }
+      }
+
+      if (stoppedEarly) {
+        receivedHasMore = true;
+        break;
+      }
+
+      if (!page.hasMore) {
+        receivedHasMore = false;
+        break;
+      }
+
+      if (!after) break;
+      receivedHasMore = true;
+    }
+
+    let sentAfter: string | undefined;
+    let sentLoopRan = false;
+    while (scanned < maxScanned && imported < maxImported) {
+      sentLoopRan = true;
+      let page: { emails: SentEmailSummary[]; hasMore: boolean };
+
+      try {
+        page = await this.emailProvider.listSentEmails({
+          limit: pageSize,
+          after: sentAfter,
+        });
+      } catch (err) {
+        failed++;
+        console.error(
+          `Failed to list sent email history for ${mailbox.address}:`,
+          err,
+        );
+
+        break;
+      }
+
+      if (page.emails.length === 0) {
+        sentHasMore = false;
+        break;
+      }
+
+      let stoppedEarly = false;
+      for (let i = 0; i < page.emails.length; i++) {
+        if (scanned >= maxScanned || imported >= maxImported) {
+          stoppedEarly = true;
+          break;
+        }
+
+        const summary = page.emails[i];
+        scanned++;
+        sentAfter = summary.id;
+
+        const fromAddress = summary.from
+          ? this.parseAddress(summary.from).address.toLowerCase()
+          : "";
+        if (fromAddress !== mailbox.address.toLowerCase()) continue;
+
+        const existing =
+          await this.messageRepository.findByMailboxAndResendEmailId(
+            mailbox.id,
+            summary.id,
+          );
+        if (existing) {
+          skipped++;
+          continue;
+        }
+
+        try {
+          const sent = await this.emailProvider.getSentEmail(summary.id);
+          const hasContent = Boolean(
+            sent &&
+            (sent.message_id ||
+              sent.subject ||
+              sent.html ||
+              sent.text ||
+              (sent.to && sent.to.length > 0)),
+          );
+          if (!hasContent) {
+            skipped++;
+            continue;
+          }
+
+          await this.importSentEmail(mailbox, summary.id, sent, summary);
+          imported++;
+        } catch (err) {
+          failed++;
+          console.error(
+            `Failed to sync sent email ${summary.id} for ${mailbox.address}:`,
+            err,
+          );
+        }
+      }
+
+      if (stoppedEarly) {
+        sentHasMore = true;
+        break;
+      }
+
+      if (!page.hasMore) {
+        sentHasMore = false;
+        break;
+      }
+
+      if (!sentAfter) break;
+      sentHasMore = true;
+    }
+
+    if (!sentLoopRan) sentHasMore = true;
+
+    return {
+      imported,
+      skipped,
+      failed,
+      scanned,
+      hasMore: receivedHasMore || sentHasMore,
+    };
+  }
+
+  private async importSentEmail(
+    mailbox: {
+      id: string;
+      address: string;
+      type: "personal" | "group";
+      ownerUserId?: string;
+      memberUserIds: string[];
+    },
+    emailId: string,
+    sent: SentEmailContent,
+    summary?: SentEmailSummary,
+  ): Promise<void> {
+    const from = sent.from
+      ? this.parseAddress(sent.from)
+      : summary?.from
+        ? this.parseAddress(summary.from)
+        : { address: mailbox.address };
+    const to = sent.to?.length
+      ? sent.to.map((a) => this.parseAddress(a))
+      : (summary?.to ?? []).map((a) => this.parseAddress(a));
+    const cc = (sent.cc ?? []).map((a) => this.parseAddress(a));
+    const bcc = (sent.bcc ?? []).map((a) => this.parseAddress(a));
+
+    const subject = sent.subject ?? summary?.subject ?? "";
+    const html = sent.html ? sanitizeEmailHtml(sent.html) : null;
+    const text = sent.text ?? null;
+    const plainText = text ?? (html ? htmlToText(html) : "");
+    const headers = (sent.headers ?? {}) as Record<string, unknown>;
+    const rfcMessageId =
+      parseMessageIds(getHeader(headers, "message-id"))[0] ??
+      parseMessageIds(sent.message_id)[0] ??
+      "";
+    const inReplyTo = parseMessageIds(getHeader(headers, "in-reply-to"))[0];
+    const references = parseMessageIds(getHeader(headers, "references"));
+    const occurredAt =
+      this.parseEmailDate(sent.created_at ?? summary?.created_at) ?? new Date();
+    const snippet = plainText.slice(0, 140);
+    const now = new Date();
+
+    const existingThreads = await this.threadRepository.findByMailbox(
+      mailbox.id,
+    );
+    const matchReferences = [
+      ...new Set([...references, ...(rfcMessageId ? [rfcMessageId] : [])]),
+    ];
+    const matchedThreadId = this.threading.findThread(
+      existingThreads.map((t) => ({
+        id: t.id,
+        normalizedSubject: t.normalizedSubject,
+        participants: t.participants,
+        rfcMessageIds: parseMessageIds(t.rfcMessageIds),
+        lastMessageAt: t.lastMessageAt,
+      })),
+      { inReplyTo, references: matchReferences, from, to, cc, subject },
+      occurredAt,
+    );
+
+    let finalThreadId: string;
+    if (matchedThreadId) {
+      finalThreadId = matchedThreadId;
+    } else {
+      const newThreadId = new ObjectId().toString();
+      const normalizedSubject = this.threading.normalizeSubject(subject);
+      const participants = this.threading.participantsOf([from, ...to, ...cc]);
+
+      await this.threadRepository.insertOne({
+        _id: newThreadId,
+        id: newThreadId,
+        mailboxId: mailbox.id,
+        subject,
+        normalizedSubject,
+        participants,
+        rfcMessageIds: [
+          ...new Set([rfcMessageId, ...references].filter(Boolean)),
+        ],
+        messageCount: 0,
+        snippet,
+        lastMessageAt: occurredAt,
+        createdAt: occurredAt,
+        updatedAt: occurredAt,
+      } as any);
+
+      finalThreadId = newThreadId;
+    }
+
+    const threadDoc = await this.threadRepository.findById(finalThreadId);
+    const allParticipants = threadDoc
+      ? [
+          ...new Set([
+            ...threadDoc.participants,
+            from.address.toLowerCase(),
+            ...to.map((a) => a.address.toLowerCase()),
+            ...cc.map((a) => a.address.toLowerCase()),
+          ]),
+        ]
+      : this.threading.participantsOf([from, ...to, ...cc]);
+
+    const allRfcIds = threadDoc
+      ? [
+          ...new Set([
+            ...parseMessageIds(threadDoc.rfcMessageIds),
+            rfcMessageId,
+            ...references,
+          ]),
+        ]
+      : [...new Set([rfcMessageId, ...references].filter(Boolean))];
+
+    await this.messageRepository.insertOne({
+      _id: new ObjectId().toString(),
+      id: new ObjectId().toString(),
+      threadId: finalThreadId,
+      mailboxId: mailbox.id,
+      direction: "out",
+      resendEmailId: emailId,
+      rfcMessageId: rfcMessageId || undefined,
+      inReplyTo: inReplyTo || undefined,
+      references,
+      from: { name: from.name, address: from.address },
+      to: to.map((a) => ({ name: a.name, address: a.address })),
+      cc: cc.map((a) => ({ name: a.name, address: a.address })),
+      bcc: bcc.map((a) => ({ name: a.name, address: a.address })),
+      replyTo: (sent.reply_to ?? []).map((a) => ({
+        name: a.name,
+        address: a.email ?? "",
+      })),
+      subject,
+      html,
+      text: plainText,
+      attachments: [],
+      sentByUserId:
+        mailbox.type === "personal" ? mailbox.ownerUserId : undefined,
+      status: this.mapSentStatus(sent.last_event ?? summary?.last_event),
+      occurredAt,
+      createdAt: now,
+      updatedAt: now,
+    } as any);
+
+    const previousLastMessageAt = threadDoc?.lastMessageAt;
+    const isNewest =
+      !previousLastMessageAt || occurredAt >= previousLastMessageAt;
+
+    await this.threadRepository.updateLastMessage(finalThreadId, {
+      lastMessageAt: isNewest ? occurredAt : previousLastMessageAt,
+      messageCount: (threadDoc?.messageCount ?? 0) + 1,
+      snippet: isNewest ? snippet : (threadDoc?.snippet ?? snippet),
+      participants: allParticipants,
+      rfcMessageIds: allRfcIds,
+    });
+
+    const memberUserIds =
+      mailbox.type === "personal"
+        ? ([mailbox.ownerUserId].filter(Boolean) as string[])
+        : mailbox.memberUserIds;
+
+    for (const uid of memberUserIds) {
+      await this.threadStateRepository.upsert(uid, finalThreadId, {
+        isRead: true,
+      });
+    }
+  }
+
+  private parseEmailDate(value?: string): Date | null {
+    if (!value) return null;
+    let normalized = value.trim().replace(" ", "T");
+    normalized = normalized.replace(/(\.\d{3})\d+/, "$1");
+    normalized = normalized.replace(/([+-]\d{2})$/, "$1:00");
+    const date = new Date(normalized);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  private mapSentStatus(value?: string): OutboundStatus {
+    switch (value) {
+      case "queued":
+        return "queued";
+      case "sent":
+        return "sent";
+      case "delivered":
+        return "delivered";
+      case "delivery_delayed":
+      case "delayed":
+        return "delayed";
+      case "bounced":
+        return "bounced";
+      case "complained":
+        return "complained";
+      case "failed":
+        return "failed";
+      case "suppressed":
+        return "suppressed";
+      default:
+        return "sent";
+    }
   }
 
   private parseAddress(

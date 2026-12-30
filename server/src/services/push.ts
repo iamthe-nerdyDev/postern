@@ -56,19 +56,29 @@ export class PushService {
       };
     },
     payload: PushNotificationPayload,
-  ): Promise<boolean> {
+  ): Promise<{ ok: boolean; status?: number; message?: string }> {
     try {
       await this.pushNotifier.send(subscription, payload);
-      return true;
+      return { ok: true };
     } catch (err: any) {
-      const status = err?.statusCode ?? err?.status;
-      if (status === 404 || status === 410) {
+      const status = Number(err?.statusCode ?? err?.status) || undefined;
+      const rawMessage = err?.body || err?.message || "Push delivery failed";
+      const message =
+        typeof rawMessage === "string"
+          ? rawMessage.slice(0, 200)
+          : JSON.stringify(rawMessage).slice(0, 200);
+      if (
+        status === 401 ||
+        status === 403 ||
+        status === 404 ||
+        status === 410
+      ) {
         await this.pushSubscriptionRepository
           .deleteByEndpoint(subscription.endpoint)
           .catch(() => {});
       }
 
-      return false;
+      return { ok: false, status, message };
     }
   }
 
@@ -155,18 +165,29 @@ export class PushService {
       if (isCcOnly && !user.notifyOnCc) continue;
 
       const senderLabel = senderName || senderAddress;
+      const chosenMailbox = mailboxCache.get(chosen.context.mailboxId);
+      const mailboxAddress = chosenMailbox?.address?.toLowerCase();
+      const mailboxName = chosenMailbox?.displayName?.trim();
+      const mailboxLabel = mailboxAddress
+        ? mailboxName && mailboxName.toLowerCase() !== mailboxAddress
+          ? `${mailboxName} (${mailboxAddress})`
+          : mailboxAddress
+        : undefined;
+      const subjectLine = subject || "(no subject)";
       const payload: PushNotificationPayload = {
         title: isCcOnly ? `CC: ${senderLabel}` : senderLabel,
-        body: `${subject || "(no subject)"} — ${snippet}`,
+        body: `${mailboxLabel ? `In ${mailboxLabel}: ` : ""}${subjectLine}${snippet ? ` - ${snippet}` : ""}`,
         url: `/t/${chosen.context.threadId}`,
         tag: chosen.context.threadId,
+        ...(mailboxLabel ? { mailbox: mailboxLabel } : {}),
       };
 
       const subscriptions =
         await this.pushSubscriptionRepository.findByUser(userId);
 
       for (const sub of subscriptions) {
-        if (await this.deliver(sub, payload)) {
+        const result = await this.deliver(sub, payload);
+        if (result.ok) {
           sent++;
         }
       }
@@ -175,23 +196,40 @@ export class PushService {
     return sent;
   }
 
-  async sendTestNotification(userId: string): Promise<number> {
+  async sendTestNotification(
+    userId: string,
+  ): Promise<{ sent: number; failed: number; errors: string[] }> {
     const user = await this.userRepository.findById(userId);
-    if (!user) return 0;
+    if (!user) {
+      return {
+        sent: 0,
+        failed: 0,
+        errors: [],
+      };
+    }
 
     const subs = await this.pushSubscriptionRepository.findByUser(userId);
     let sent = 0;
+    let failed = 0;
+    const errors: string[] = [];
     for (const sub of subs) {
-      const ok = await this.deliver(sub, {
+      const result = await this.deliver(sub, {
         title: "Postern",
         body: "Test notification",
         url: "/",
         tag: "test",
       });
 
-      if (ok) sent++;
+      if (result.ok) {
+        sent++;
+      } else {
+        failed++;
+        if (result.message) {
+          errors.push(result.message);
+        }
+      }
     }
 
-    return sent;
+    return { sent, failed, errors };
   }
 }

@@ -41,13 +41,14 @@ export function createApp(
     }),
   );
 
-  app.get("/api/config", (c) =>
-    c.json({
+  app.get("/api/config", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({
       appName: container.config.appName,
       vapidPublicKey: container.config.vapidPublicKey,
       sendingDomain: container.config.sendingDomain,
-    }),
-  );
+    });
+  });
 
   app.route("/api/webhooks/resend", webhookRoutes(container));
   app.route("/api/auth", authRoutes(container));
@@ -91,6 +92,7 @@ export function createApp(
   const hasWebDist = existsSync(webDist);
   if (hasWebDist) {
     app.use("/assets/*", serveStatic({ root: webDist }));
+    app.use("/fonts/*", serveStatic({ root: webDist }));
     app.use("/sw.js", serveStatic({ root: webDist }));
     app.use("/offline.html", serveStatic({ root: webDist }));
     app.use("/manifest.webmanifest", serveStatic({ root: webDist }));

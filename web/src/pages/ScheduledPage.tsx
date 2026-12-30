@@ -307,7 +307,7 @@ export function ScheduledPage() {
           )}
         >
           {!loading && selectableItems.length > 0 && (
-            <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-4 py-2 pt-3">
+            <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-3 sm:px-4 py-2 pt-3">
               <SelectionCheckbox
                 checked={allSelected}
                 indeterminate={someSelected}

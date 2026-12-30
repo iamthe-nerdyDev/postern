@@ -415,8 +415,8 @@ export function ThreadView({
         </div>
       )}
 
-      <div className="flex flex-col gap-2">
-        <h1 className="min-w-0 flex-1 text-title-2-semibold text-text-primary mb-2">
+      <div className="flex min-w-0 flex-col gap-2">
+        <h1 className="min-w-0 break-words text-title-3-semibold text-text-primary sm:text-title-2-semibold mb-1.5 leading-6!">
           {thread.subject || "(no subject)"}
         </h1>
 
@@ -438,28 +438,28 @@ export function ThreadView({
         )}
 
         {isTrashed ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
             <button
               type="button"
               onClick={restoreFromTrash}
               disabled={busyAction === "trash"}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary disabled:opacity-50 lg:h-8 lg:px-2.5"
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary disabled:opacity-50 sm:h-9 sm:w-auto lg:h-8 lg:px-2.5"
             >
-              <RiInboxUnarchiveLine className="size-3.5" aria-hidden />
-              Restore
+              <RiInboxUnarchiveLine className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Restore</span>
             </button>
             <button
               type="button"
               onClick={deleteForever}
               disabled={busyAction === "delete"}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium text-status-rose-text transition-colors hover:bg-status-rose-background disabled:opacity-50 lg:h-8 lg:px-2.5"
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium text-status-rose-text transition-colors hover:bg-status-rose-background disabled:opacity-50 sm:h-9 sm:w-auto lg:h-8 lg:px-2.5"
             >
-              <RiDeleteBin6Line className="size-3.5" aria-hidden />
-              Delete forever
+              <RiDeleteBin6Line className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Delete forever</span>
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center lg:gap-1.5">
             <button
               type="button"
               onClick={() =>
@@ -467,32 +467,39 @@ export function ThreadView({
               }
               disabled={busyAction === "star"}
               className={cx(
-                "flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium transition-colors hover:bg-background-secondary-hover lg:h-8 lg:px-2.5",
+                "flex h-10 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium transition-colors hover:bg-background-secondary-hover lg:h-8 lg:w-auto lg:justify-start lg:px-2.5",
                 thread.isStarred
                   ? "text-status-yellow-text"
                   : "text-text-secondary",
               )}
             >
               {thread.isStarred ? (
-                <RiStarFill className="size-3.5" aria-hidden />
+                <RiStarFill className="size-3.5 shrink-0" aria-hidden />
               ) : (
-                <RiStarLine className="size-3.5" aria-hidden />
+                <RiStarLine className="size-3.5 shrink-0" aria-hidden />
               )}
-              {thread.isStarred ? "Starred" : "Star"}
+              <span className="truncate">
+                {thread.isStarred ? "Starred" : "Star"}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={toggleArchive}
               disabled={busyAction === "archive"}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary lg:h-8 lg:px-2.5"
+              className="flex h-10 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary lg:h-8 lg:w-auto lg:justify-start lg:px-2.5"
             >
               {thread.isArchived ? (
-                <RiInboxUnarchiveLine className="size-3.5" aria-hidden />
+                <RiInboxUnarchiveLine
+                  className="size-3.5 shrink-0"
+                  aria-hidden
+                />
               ) : (
-                <RiArchiveLine className="size-3.5" aria-hidden />
+                <RiArchiveLine className="size-3.5 shrink-0" aria-hidden />
               )}
-              {thread.isArchived ? "Unarchive" : "Archive"}
+              <span className="truncate">
+                {thread.isArchived ? "Unarchive" : "Archive"}
+              </span>
             </button>
 
             <div className="relative" ref={labelMenuRef}>
@@ -505,16 +512,16 @@ export function ThreadView({
                 aria-expanded={labelOpen}
                 aria-haspopup="dialog"
                 className={cx(
-                  "flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium transition-colors hover:bg-background-secondary-hover hover:text-text-primary lg:h-8 lg:px-2.5",
+                  "flex h-10 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium transition-colors hover:bg-background-secondary-hover hover:text-text-primary lg:h-8 lg:w-auto lg:justify-start lg:px-2.5",
                   labelOpen
                     ? "bg-background-secondary-default text-text-primary"
                     : "text-text-secondary",
                 )}
               >
-                <RiPriceTag3Line className="size-3.5" aria-hidden />
-                Labels
+                <RiPriceTag3Line className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">Labels</span>
                 {threadLabels.length > 0 && (
-                  <span className="rounded bg-background-tertiary-default px-1 text-caption-1-medium tabular-nums">
+                  <span className="shrink-0 rounded bg-background-tertiary-default px-1 text-caption-1-medium tabular-nums">
                     {threadLabels.length}
                   </span>
                 )}
@@ -524,16 +531,12 @@ export function ThreadView({
                 <div
                   role="dialog"
                   aria-label="Apply labels"
-                  className="absolute start-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-sm:fixed max-sm:inset-x-3 max-sm:top-24 max-sm:z-50 max-sm:mt-0 max-sm:w-auto max-sm:max-h-[70dvh] max-sm:overflow-y-auto"
+                  className="absolute start-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-lg:fixed max-lg:inset-x-4 max-lg:top-20 max-lg:z-50 max-lg:mt-0 max-lg:w-auto max-lg:max-h-[70dvh] max-lg:overflow-y-auto"
                 >
-                  <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium uppercase tracking-[0.06em] text-text-tertiary">
+                  <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium text-text-tertiary">
                     Put this email under
                   </p>
-                  {labels.length === 0 ? (
-                    <p className="px-1.5 pb-2 text-body-2-regular text-text-tertiary">
-                      No labels yet. Create one below.
-                    </p>
-                  ) : (
+                  {labels.length === 0 ? null : (
                     <ul className="max-h-52 overflow-y-auto">
                       {labels.map((l) => {
                         const checked = (thread.labelIds ?? []).includes(l.id);
@@ -574,7 +577,7 @@ export function ThreadView({
                     </ul>
                   )}
 
-                  <div className="mt-2 border-t border-separator-border pt-2">
+                  <div className="border-t border-separator-border pt-2 pb-1">
                     <div className="flex items-center gap-1.5">
                       <Input
                         value={newLabelName}
@@ -599,7 +602,7 @@ export function ThreadView({
                         Add
                       </Button>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 px-0.5">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 px-0.5">
                       {LABEL_COLORS.map((c) => (
                         <button
                           key={c.id}
@@ -678,7 +681,7 @@ export function ThreadView({
               </button>
             )}
 
-            <div className="relative ms-auto lg:hidden" ref={moreMenuRef}>
+            <div className="relative min-w-0 lg:hidden" ref={moreMenuRef}>
               <button
                 type="button"
                 onClick={() => {
@@ -687,18 +690,18 @@ export function ThreadView({
                 }}
                 aria-expanded={moreOpen}
                 aria-haspopup="menu"
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-border-button-default px-2.5 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
+                className="flex h-10 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border-button-default px-3 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
               >
-                <RiMore2Line className="size-4" aria-hidden />
-                More
+                <RiMore2Line className="size-4 shrink-0" aria-hidden />
+                <span className="truncate">More</span>
               </button>
               {moreOpen && (
                 <div
                   role="menu"
                   aria-label="More thread actions"
-                  className="absolute end-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg"
+                  className="absolute end-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-lg:fixed max-lg:inset-x-4 max-lg:top-20 max-lg:z-50 max-lg:mt-0 max-lg:w-auto max-lg:max-w-none max-lg:max-h-[70dvh] max-lg:overflow-y-auto"
                 >
-                  <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium uppercase tracking-[0.06em] text-text-tertiary">
+                  <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium text-text-tertiary">
                     Category
                   </p>
                   <Select
@@ -716,7 +719,7 @@ export function ThreadView({
                     <option value="spam">Spam</option>
                   </Select>
 
-                  <div className="mt-2 flex flex-col gap-0.5 border-t border-separator-border pt-2">
+                  <div className="flex flex-col border-t border-separator-border pt-2">
                     <button
                       type="button"
                       role="menuitem"
@@ -779,30 +782,30 @@ export function ThreadView({
           key={m.id}
           className="overflow-hidden rounded-xl border border-border-button-default bg-background-primary-default"
         >
-          <div className="flex items-start gap-3 border-b border-separator-border px-4 py-3">
+          <div className="flex min-w-0 items-start gap-2.5 border-b border-separator-border px-3 py-3 sm:gap-3 sm:px-4">
             <Avatar
               name={m.from.name || m.from.address}
               seed={m.from.address}
               size={34}
             />
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-body-medium text-text-primary">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 max-w-full break-words text-body-medium text-text-primary">
                   {m.from.name || m.from.address}
-                </span>
-                <span className="min-w-0 truncate text-body-2-regular text-text-tertiary">
-                  &lt;{m.from.address}&gt;
                 </span>
                 {m.direction === "out" && <Badge tone="accent">Sent</Badge>}
                 {m.recipientRole === "cc" && (
                   <Badge tone="warn">You were CC'd</Badge>
                 )}
                 {m.status === "bounced" && <Badge tone="bad">Bounced</Badge>}
-                <span className="ms-auto shrink-0 text-body-2-regular text-text-tertiary">
+                <span className="ms-auto shrink-0 text-caption-1-medium text-text-tertiary sm:text-body-2-regular">
                   {formatDateTime(m.occurredAt)}
                 </span>
               </div>
-              <div className="mt-0.5 truncate text-body-2-regular text-text-tertiary">
+              <div className="mt-1 break-all text-caption-1-medium text-text-tertiary sm:text-body-2-regular">
+                {m.from.address}
+              </div>
+              <div className="mt-0.5 break-words text-caption-1-medium text-text-tertiary sm:text-body-2-regular">
                 to {m.to.map((a) => a.address).join(", ") || "—"}
                 {m.cc.length > 0 &&
                   ` · cc ${m.cc.map((a) => a.address).join(", ")}`}
@@ -810,7 +813,7 @@ export function ThreadView({
             </div>
           </div>
 
-          <div className="px-4 py-4">
+          <div className="px-3 py-3 sm:px-4 sm:py-4">
             <EmailViewer
               html={m.html}
               text={m.text}
@@ -864,6 +867,7 @@ export function ThreadView({
             leadingIcon={RiSendPlaneLine}
             onClick={() => setReplying(true)}
             disabled={!mailbox}
+            className="w-full sm:w-auto"
           >
             Reply
           </Button>

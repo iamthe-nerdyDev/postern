@@ -26,11 +26,16 @@ import {
   RiSendPlaneLine,
   RiFingerprintLine,
   RiNotificationOffLine,
+  RiComputerLine,
+  RiTabletLine,
+  RiDeviceLine,
+  RiLogoutBoxRLine,
 } from "@remixicon/react";
 import {
   api,
   ApiError,
   type AiSettings,
+  type AuthSession,
   type Mailbox,
   type Passkey,
   type Signature,
@@ -40,6 +45,7 @@ import { useAuth } from "./AuthContext";
 import { useLabels } from "./LabelsContext";
 import { useAiStatus } from "./AiStatusContext";
 import { useToast } from "./ToastContext";
+import { AlertDialog } from "@/components/base/modal/modal";
 import { Badge, Button, Card, Input, Switch, Select } from "../components/ui";
 import { RichTextEditor } from "../components/RichTextEditor";
 import { useTheme } from "../lib/theme";
@@ -50,6 +56,7 @@ import {
   pushSupported,
 } from "../lib/push";
 import { LABEL_COLORS, labelColor } from "../lib/labels";
+import { describeSessionDevice } from "../lib/sessions";
 import { EmptyIllustration } from "../components/EmptyIllustration";
 import {
   passkeyErrorMessage,
@@ -60,7 +67,9 @@ import { cx } from "@/utils/cx";
 
 type SectionId =
   | "profile"
+  | "sessions"
   | "notifications"
+  | "sync"
   | "labels"
   | "signatures"
   | "ai"
@@ -75,7 +84,9 @@ const sections: {
   }>;
 }[] = [
   { id: "profile", label: "Profile", icon: RiUser3Line },
+  { id: "sessions", label: "Sessions", icon: RiComputerLine },
   { id: "notifications", label: "Notifications", icon: RiNotification3Line },
+  { id: "sync", label: "Mail sync", icon: RiRefreshLine },
   { id: "labels", label: "Labels", icon: RiPriceTag3Line },
   { id: "signatures", label: "Signatures", icon: RiQuillPenLine },
   { id: "ai", label: "AI", icon: RiSparklingLine },
@@ -97,10 +108,15 @@ export function useSettings() {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(location.pathname === "/settings");
   const [section, setSection] = useState<SectionId>("profile");
+
+  useEffect(() => {
+    if (!user) setOpen(false);
+  }, [user]);
 
   useEffect(() => {
     if (location.pathname === "/settings") {
@@ -238,7 +254,9 @@ function SettingsModal({
 
           <div className="flex min-w-0 flex-col gap-4">
             {active === "profile" && <ProfileSection />}
+            {active === "sessions" && <SessionsSection onClose={onClose} />}
             {active === "notifications" && <NotificationsSection />}
+            {active === "sync" && <SyncSection />}
             {active === "labels" && <LabelsSection />}
             {active === "signatures" && <SignaturesSection />}
             {active === "ai" && <AiSection />}
@@ -323,6 +341,370 @@ function ProfileSection() {
       )}
 
       <PasskeysCard />
+    </>
+  );
+}
+
+function formatSessionDate(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function sessionDetails(session: AuthSession): string {
+  const created = formatSessionDate(session.createdAt);
+  const parts = [created ? `Created ${created}` : null];
+  if (session.ip) parts.push(`IP ${session.ip}`);
+  return parts.filter((p) => !!p).join(" · ");
+}
+
+function SyncSection() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+
+  const mailboxesQuery = useQuery({
+    queryKey: queryKeys.mailboxes,
+    queryFn: async () => (await api.mailboxes()).mailboxes,
+    staleTime: 5 * 60_000,
+  });
+  const mailboxes = mailboxesQuery.data ?? [];
+
+  async function syncMailbox(mailbox: Mailbox) {
+    if (syncingId) return;
+    setSyncingId(mailbox.id);
+    try {
+      const result = await api.syncMailbox(mailbox.id);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.threads(mailbox.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mailboxes }),
+        queryClient.invalidateQueries({ queryKey: ["thread"] }),
+        queryClient.invalidateQueries({ queryKey: ["messages"] }),
+      ]);
+
+      const more = result.hasMore
+        ? " More history is available — run it again to continue."
+        : "";
+      const noun = result.imported === 1 ? "message" : "messages";
+      if (result.failed > 0) {
+        const message = `Synced ${result.imported} past ${noun} for ${mailbox.address}; ${result.failed} failed.${more}`;
+        toast.info(message);
+      } else if (result.imported === 0) {
+        const message = result.hasMore
+          ? `${mailbox.address} is up to date so far.${more}`
+          : `${mailbox.address} is already up to date.`;
+
+        toast.success(message);
+      } else {
+        const message = `Synced ${result.imported} past ${noun} for ${mailbox.address}.${more}`;
+        toast.success(message);
+      }
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : "Could not sync past messages for this mailbox.";
+
+      toast.error(message);
+    } finally {
+      setSyncingId(null);
+    }
+  }
+
+  return (
+    <Card title="Sync past mail" icon={RiRefreshLine} flush>
+      {mailboxesQuery.isPending ? (
+        <div
+          role="status"
+          aria-label="Loading mailboxes"
+          className="flex flex-col gap-3 p-4"
+        >
+          {[0, 1].map((item) => (
+            <div key={item} className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="h-3.5 w-36 max-w-full animate-pulse rounded bg-background-secondary-default" />
+                <div className="h-3 w-52 max-w-full animate-pulse rounded bg-background-secondary-default" />
+              </div>
+              <div className="h-9 w-24 shrink-0 animate-pulse rounded-lg bg-background-secondary-default" />
+            </div>
+          ))}
+        </div>
+      ) : mailboxesQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+          <p className="text-body-2-regular text-text-secondary">
+            Could not load mailboxes.
+          </p>
+          <Button
+            variant="secondary"
+            size="small"
+            loading={mailboxesQuery.isFetching}
+            onClick={() => void mailboxesQuery.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : mailboxes.length === 0 ? (
+        <p className="px-4 py-4 text-body-2-regular text-text-secondary">
+          No mailboxes available to sync.
+        </p>
+      ) : (
+        <ul className="divide-y divide-separator-border">
+          {mailboxes.map((mailbox) => {
+            const busy = syncingId === mailbox.id;
+            return (
+              <li
+                key={mailbox.id}
+                className="flex flex-col gap-3 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="min-w-0 break-words text-body-medium text-text-primary">
+                    {mailbox.displayName || mailbox.address}
+                  </span>
+
+                  {mailbox.displayName &&
+                  mailbox.displayName !== mailbox.address ? (
+                    <p className="mt-0.5 break-all text-caption-1-medium text-text-tertiary">
+                      {mailbox.address}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  leadingIcon={RiRefreshLine}
+                  loading={busy}
+                  disabled={Boolean(syncingId) && !busy}
+                  onClick={() => void syncMailbox(mailbox)}
+                  className="w-full shrink-0 sm:w-auto"
+                >
+                  {busy ? "Syncing…" : "Sync"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function SessionsSection({ onClose }: { onClose: () => void }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [revokeAllOpen, setRevokeAllOpen] = useState(false);
+
+  const sessionsQuery = useQuery({
+    queryKey: queryKeys.sessions,
+    queryFn: async () => (await api.sessions()).sessions,
+    staleTime: 0,
+  });
+  const sessions = sessionsQuery.data ?? [];
+  const otherSessions = sessions.filter((session) => !session.current);
+  const busy = revokingId !== null || signingOut;
+
+  async function revoke(session: AuthSession) {
+    setRevokingId(session.id);
+    try {
+      await api.revokeSession(session.id);
+      queryClient.setQueryData<AuthSession[]>(queryKeys.sessions, (prev = []) =>
+        prev.filter((item) => item.id !== session.id),
+      );
+      toast.success("Session revoked.");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : "Could not revoke this session.",
+      );
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  async function revokeOthers() {
+    try {
+      const result = await api.revokeOtherSessions();
+      queryClient.setQueryData<AuthSession[]>(queryKeys.sessions, (prev = []) =>
+        prev.filter((session) => session.current),
+      );
+      if (result.revoked > 0) {
+        toast.success(
+          `Signed out ${result.revoked} other session${result.revoked === 1 ? "" : "s"}.`,
+        );
+      } else {
+        toast.info("No other sessions were active.");
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : "Could not sign out other sessions.",
+      );
+      throw err;
+    }
+  }
+
+  async function signOutCurrent() {
+    setSigningOut(true);
+    try {
+      await logout();
+    } catch {
+      // AuthContext clears local state even if the request cannot reach the server.
+    }
+    onClose();
+    navigate("/login", { replace: true });
+  }
+
+  return (
+    <>
+      <Card
+        title="Active sessions"
+        icon={RiComputerLine}
+        flush
+        action={
+          sessionsQuery.isSuccess && otherSessions.length > 0 ? (
+            <Button
+              variant="secondary"
+              leadingIcon={RiLogoutBoxRLine}
+              disabled={busy}
+              onClick={() => setRevokeAllOpen(true)}
+            >
+              Sign out others
+            </Button>
+          ) : undefined
+        }
+      >
+        <>
+          {sessionsQuery.isPending ? (
+            <div
+              role="status"
+              aria-label="Loading sessions"
+              className="flex flex-col gap-3 p-4"
+            >
+              {[0, 1].map((item) => (
+                <div key={item} className="flex items-center gap-3">
+                  <div className="size-9 shrink-0 animate-pulse rounded-lg bg-background-secondary-default" />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="h-3.5 w-36 max-w-full animate-pulse rounded bg-background-secondary-default" />
+                    <div className="h-3 w-52 max-w-full animate-pulse rounded bg-background-secondary-default" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : sessionsQuery.isError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+              <p className="text-body-2-regular text-text-secondary">
+                Could not load your sessions.
+              </p>
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={() => void sessionsQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : sessions.length === 0 ? (
+            <p className="px-4 py-4 text-body-2-regular text-text-secondary">
+              No active sessions.
+            </p>
+          ) : (
+            <ul className="divide-y divide-separator-border">
+              {sessions.map((session) => {
+                const device = describeSessionDevice(session.userAgent);
+                const DeviceIcon =
+                  device.kind === "phone"
+                    ? RiSmartphoneLine
+                    : device.kind === "tablet"
+                      ? RiTabletLine
+                      : device.kind === "computer"
+                        ? RiComputerLine
+                        : RiDeviceLine;
+                const details = sessionDetails(session);
+                return (
+                  <li
+                    key={session.id}
+                    className="flex items-center gap-3 px-4 py-3"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-secondary-default">
+                      <DeviceIcon
+                        className="size-[18px] text-foreground-icon-secondary"
+                        aria-hidden
+                      />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-body-medium text-text-primary">
+                          {device.label}
+                        </span>
+                        {session.current ? (
+                          <Badge tone="good">This device</Badge>
+                        ) : null}
+                      </div>
+                      <p
+                        className="truncate text-caption-1-medium text-text-tertiary"
+                        title={details}
+                      >
+                        {details}
+                      </p>
+                    </div>
+                    {session.current ? (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        leadingIcon={RiLogoutBoxRLine}
+                        loading={signingOut}
+                        disabled={busy && !signingOut}
+                        onClick={() => void signOutCurrent()}
+                        aria-label="Sign out this device"
+                        className="shrink-0"
+                      >
+                        Sign out
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        loading={revokingId === session.id}
+                        disabled={busy && revokingId !== session.id}
+                        onClick={() => void revoke(session)}
+                        aria-label={`Revoke session for ${device.label}`}
+                        className="shrink-0"
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      </Card>
+
+      {revokeAllOpen ? (
+        <AlertDialog
+          isOpen={revokeAllOpen}
+          onOpenChange={setRevokeAllOpen}
+          title="Sign out other sessions?"
+          description="This revokes access for every other signed-in device. You will stay signed in on this device."
+          confirmLabel="Sign out others"
+          pendingLabel="Signing out…"
+          onConfirm={revokeOthers}
+        />
+      ) : null}
     </>
   );
 }
@@ -566,9 +948,19 @@ function NotificationsSection() {
     setBusy("test");
     try {
       const r = await api.testPush();
-      if (r.sent > 0) {
+      const failed = r.failed ?? 0;
+      if (r.sent > 0 && failed === 0) {
         toast.success(
           `Test notification sent to ${r.sent} device${r.sent === 1 ? "" : "s"}.`,
+        );
+      } else if (r.sent > 0) {
+        toast.info(
+          `Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}, but ${failed} failed.`,
+        );
+      } else if (failed > 0) {
+        const detail = r.errors?.[0] ? ` (${r.errors[0]})` : "";
+        toast.error(
+          `Could not deliver to ${failed} subscribed device${failed === 1 ? "" : "s"}${detail}.`,
         );
       } else {
         toast.info("No devices are subscribed yet.");

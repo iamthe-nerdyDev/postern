@@ -172,7 +172,7 @@ export function DraftsPage() {
     >
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background-primary-default">
         {!loading && drafts.length > 0 && (
-          <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-4 py-2 sm:px-5">
+          <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-3 py-2 sm:px-5">
             <SelectionCheckbox
               checked={allSelected}
               indeterminate={someSelected}

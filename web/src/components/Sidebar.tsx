@@ -24,6 +24,7 @@ import {
   RiInstallLine,
   RiArrowRightSLine,
   RiStarLine,
+  RiSendPlaneLine,
 } from "@remixicon/react";
 import { api } from "../lib/api";
 import { queryKeys } from "../lib/query";
@@ -62,19 +63,13 @@ const CATEGORY_FILTERS = new Set([
   "spam",
 ]);
 
-type SidebarSection =
-  | "categories"
-  | "labels"
-  | "folders"
-  | "workspace"
-  | "account";
+type SidebarSection = "categories" | "labels" | "folders" | "account";
 
 const SECTION_STORAGE_KEY = "postern-sidebar-sections";
 const DEFAULT_SECTIONS: Record<SidebarSection, boolean> = {
   categories: true,
-  labels: true,
-  folders: false,
-  workspace: false,
+  labels: false,
+  folders: true,
   account: false,
 };
 
@@ -217,7 +212,9 @@ export function Sidebar({
     useState<Record<SidebarSection, boolean>>(readSectionState);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrollKey = onClose ? "postern-sidebar-scroll-mobile" : "postern-sidebar-scroll";
+  const scrollKey = onClose
+    ? "postern-sidebar-scroll-mobile"
+    : "postern-sidebar-scroll";
   const navigate = useNavigate();
   const location = useLocation();
   const { data: mailboxData } = useQuery({
@@ -242,7 +239,11 @@ export function Sidebar({
   const isStarredView =
     pathname === "/starred" ||
     (pathname.startsWith("/t/") && params.get("from") === "starred");
-  const isFolderView = isTrashView || isArchivedView || isStarredView;
+  const isSentView =
+    pathname === "/sent" ||
+    (pathname.startsWith("/t/") && params.get("from") === "sent");
+  const isFolderView =
+    isTrashView || isArchivedView || isStarredView || isSentView;
   const isInbox = pathname === "/" || pathname.startsWith("/t/");
   const categoryParam = params.get("category");
   const activeCategory =
@@ -325,368 +326,382 @@ export function Sidebar({
 
   return (
     <>
-    <aside className="flex h-full w-full flex-col bg-background-secondary-default">
-      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 pb-2 [scrollbar-width:none]">
-        <div className="flex items-center justify-between px-1 pt-1">
-          <Link to={inboxUrl()} className="flex h-8 items-center">
-            <PosternLogo markClassName="size-6" />
-          </Link>
-          {onClose || onCollapse ? (
-            <button
-              type="button"
-              onClick={onCollapse ?? onClose}
-              aria-label={onCollapse ? "Hide sidebar" : "Close menu"}
-              title={onCollapse ? "Hide sidebar" : "Close menu"}
-              className="flex size-10 items-center justify-center rounded-full text-foreground-icon-secondary hover:bg-background-secondary-hover lg:size-8"
-            >
-              <RiSidebarFoldLine className="size-5 lg:size-4" aria-hidden />
-            </button>
-          ) : null}
-        </div>
-
-        <nav className="flex flex-col gap-0.5" aria-label="Mailboxes">
-          <div data-tour="sidebar-mailboxes">
-            <div className="flex items-center gap-1 pt-3 pb-1">
-              <SectionLabel className="py-0 pr-0">Mailbox</SectionLabel>
-              {selectedMailbox && selectedMailbox.isMuted ? (
-                <span
-                  role="img"
-                  aria-label="Notifications muted"
-                  title="Notifications muted"
-                  className="flex shrink-0 items-center"
-                >
-                  <RiNotificationOffLine
-                    className="size-3.5 text-foreground-icon-tertiary"
-                    aria-hidden
-                  />
-                </span>
-              ) : null}
-            </div>
-            <Select
-              aria-label="Mailbox"
-              value={selectedMailboxId ?? ""}
-              disabled={boxes.length === 0}
-              onChange={(e) => {
-                const mailboxId = e.target.value;
-                if (mailboxId && mailboxId !== selectedMailboxId) {
-                  go(inboxUrl({ mailboxId }));
-                }
-              }}
-              className="h-10 w-full lg:h-8"
-            >
-              {personal.length > 0 && (
-                <optgroup label="Personal">
-                  {personal.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.displayName || m.address}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {groups.length > 0 && (
-                <optgroup label="Groups">
-                  {groups.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.displayName || m.address}
-                      {m.isMuted ? " (muted)" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-          </div>
-
-          <div data-tour="sidebar-categories">
-            <SectionLabel
-              open={openSections.categories}
-              onToggle={() => toggleSection("categories")}
-            >
-              Categories
-            </SectionLabel>
-            {openSections.categories &&
-              CATEGORY_NAV.map((cat) => {
-                const active =
-                  isInbox &&
-                  !isFolderView &&
-                  !activeLabelId &&
-                  activeCategory === cat.id;
-                return (
-                  <NavRow
-                    key={cat.id}
-                    active={active}
-                    onClick={() => go(inboxUrl({ category: cat.id }))}
-                    icon={cat.icon}
-                    endsAdornment={
-                      <UnreadBadge
-                        count={unreadByCategory[cat.id]}
-                        label={cat.label}
-                      />
-                    }
-                  >
-                    {cat.label}
-                  </NavRow>
-                );
-              })}
-          </div>
-
-          <div data-tour="sidebar-labels">
-            <SectionLabel
-              open={openSections.labels}
-              onToggle={() => toggleSection("labels")}
-              action={
-                <button
-                  type="button"
-                  onClick={() => onOpenSettings("labels")}
-                  aria-label="New label"
-                  className="flex size-9 rounded-full items-center justify-center text-foreground-icon-tertiary hover:bg-background-secondary-hover hover:text-foreground-icon-primary lg:size-auto lg:p-1"
-                >
-                  <RiAddLine className="size-4" aria-hidden />
-                </button>
-              }
-            >
-              Labels
-            </SectionLabel>
-            {openSections.labels &&
-              (labels.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenSettings("labels")}
-                  className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-2-regular text-text-tertiary hover:bg-background-primary-hover hover:text-text-secondary lg:h-8"
-                >
-                  <RiPriceTag3Line className="size-4" aria-hidden />
-                  Create a label
-                </button>
-              ) : (
-                labels.map((label) => (
-                  <NavRow
-                    key={label.id}
-                    active={
-                      isInbox && !isFolderView && activeLabelId === label.id
-                    }
-                    onClick={() => go(inboxUrl({ label: label.id }))}
-                    icon={() => (
-                      <span
-                        className={cx(
-                          "block size-2 rounded-full",
-                          labelColor(label.color).dot,
-                        )}
-                      />
-                    )}
-                  >
-                    {label.name}
-                  </NavRow>
-                ))
-              ))}
-          </div>
-
-          <SectionLabel
-            open={openSections.folders}
-            onToggle={() => toggleSection("folders")}
-          >
-            Folders
-          </SectionLabel>
-          {openSections.folders && (
-            <>
-              <NavRow
-                active={
-                  isInbox &&
-                  !isFolderView &&
-                  !activeLabelId &&
-                  activeCategory === "all"
-                }
-                onClick={() => go(inboxUrl({ category: "all" }))}
-                icon={RiMailLine}
-                endsAdornment={
-                  <UnreadBadge count={totalUnread} label="All mail" />
-                }
-              >
-                All mail
-              </NavRow>
-              <NavRow
-                active={isStarredView}
-                onClick={() => go(withMailboxParam("/starred", selectedMailboxId))}
-                icon={RiStarLine}
-              >
-                Starred
-              </NavRow>
-              <NavRow
-                active={pathname === "/drafts"}
-                onClick={() =>
-                  go(withMailboxParam("/drafts", selectedMailboxId))
-                }
-                icon={RiDraftLine}
-              >
-                Drafts
-              </NavRow>
-              <NavRow
-                active={pathname === "/scheduled"}
-                onClick={() =>
-                  go(withMailboxParam("/scheduled", selectedMailboxId))
-                }
-                icon={RiCalendarScheduleLine}
-                dataTour="sidebar-scheduled"
-              >
-                Scheduled
-              </NavRow>
-              <NavRow
-                active={isArchivedView}
-                onClick={() =>
-                  go(withMailboxParam("/archived", selectedMailboxId))
-                }
-                icon={RiArchiveLine}
-              >
-                Archived
-              </NavRow>
-              <NavRow
-                active={
-                  isInbox &&
-                  !isFolderView &&
-                  !activeLabelId &&
-                  activeCategory === "spam"
-                }
-                onClick={() => go(inboxUrl({ category: "spam" }))}
-                icon={RiSpam2Line}
-                endsAdornment={
-                  <UnreadBadge count={unreadByCategory.spam} label="Spam" />
-                }
-              >
-                Spam
-              </NavRow>
-              <NavRow
-                active={isTrashView}
-                onClick={() =>
-                  go(withMailboxParam("/trash", selectedMailboxId))
-                }
-                icon={RiDeleteBin6Line}
-              >
-                Trash
-              </NavRow>
-            </>
-          )}
-
-          <SectionLabel
-            open={openSections.workspace}
-            onToggle={() => toggleSection("workspace")}
-          >
-            Workspace
-          </SectionLabel>
-          {openSections.workspace && (
-            <NavRow
-              active={pathname === "/contacts"}
-              onClick={() =>
-                go(withMailboxParam("/contacts", selectedMailboxId))
-              }
-              icon={RiContactsBook2Line}
-              dataTour="sidebar-contacts"
-            >
-              Contacts
-            </NavRow>
-          )}
-
-          <SectionLabel
-            open={openSections.account}
-            onToggle={() => toggleSection("account")}
-          >
-            Account
-          </SectionLabel>
-          {openSections.account && (
-            <>
-              <NavRow
-                onClick={() => {
-                  onOpenSettings();
-                  onClose?.();
-                }}
-                icon={RiSettings4Line}
-                dataTour="sidebar-settings"
-              >
-                Settings
-              </NavRow>
-              {pwa.canInstall && (
-                <NavRow
-                  onClick={() => {
-                    onClose?.();
-                    void promptPwaInstall();
-                  }}
-                  icon={RiInstallLine}
-                >
-                  Install app
-                </NavRow>
-              )}
-              <NavRow
-                onClick={() => {
-                  onClose?.();
-                  startTour();
-                }}
-                icon={RiCompass3Line}
-              >
-                Take a tour
-              </NavRow>
-              {user?.role === "owner" && (
-                <NavRow
-                  onClick={() => {
-                    onClose?.();
-                    openAdmin();
-                  }}
-                  icon={RiShieldUserLine}
-                >
-                  Admin
-                </NavRow>
-              )}
-              <NavRow onClick={() => setSignOutOpen(true)} icon={RiLogoutBoxRLine}>
-                Sign out
-              </NavRow>
-            </>
-          )}
-        </nav>
-      </div>
-
-      <div className="shrink-0 border-t border-separator-border px-3 pb-3 pt-2">
-        <div className="flex items-center gap-2.5 px-1 py-1.5">
-          <Avatar name={user?.firstName ?? "?"} seed={user?.email} size={30} />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-body-2-medium text-text-primary">
-              Howdy! {user?.firstName}
-            </div>
-            <div className="truncate text-body-2-regular text-xs! text-text-tertiary">
-              {user?.email}
-            </div>
-          </div>
-        </div>
-      </div>
-    </aside>
-    {signOutOpen && (
-      <div
-        className="fixed inset-0 z-[120] flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-sm"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setSignOutOpen(false);
-        }}
-      >
+      <aside className="flex h-full w-full flex-col bg-background-secondary-default">
         <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-label="Sign out?"
-          className="w-full max-w-sm rounded-2xl border border-border-button-default bg-background-primary-default p-5 shadow-xl"
+          ref={scrollRef}
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 pb-2 [scrollbar-width:none]"
         >
-          <h2 className="text-title-3-semibold text-text-primary">Sign out?</h2>
-          <p className="mt-1.5 text-body-2-regular text-text-secondary">
-            You will need to sign in again to access your mail.
-          </p>
-          <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setSignOutOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                setSignOutOpen(false);
-                void handleLogout();
-              }}
+          <div className="flex items-center justify-between px-1 pt-1">
+            <Link to={inboxUrl()} className="flex h-8 items-center">
+              <PosternLogo markClassName="size-6" />
+            </Link>
+            {onClose || onCollapse ? (
+              <button
+                type="button"
+                onClick={onCollapse ?? onClose}
+                aria-label={onCollapse ? "Hide sidebar" : "Close menu"}
+                title={onCollapse ? "Hide sidebar" : "Close menu"}
+                className="flex size-10 items-center justify-center rounded-full text-foreground-icon-secondary hover:bg-background-secondary-hover lg:size-8"
+              >
+                <RiSidebarFoldLine className="size-5 lg:size-4" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+
+          <nav className="flex flex-col gap-0.5" aria-label="Mailboxes">
+            <div data-tour="sidebar-mailboxes">
+              <div className="flex items-center gap-1 pt-3 pb-1">
+                <SectionLabel className="py-0 pr-0">Mailbox</SectionLabel>
+                {selectedMailbox && selectedMailbox.isMuted ? (
+                  <span
+                    role="img"
+                    aria-label="Notifications muted"
+                    title="Notifications muted"
+                    className="flex shrink-0 items-center"
+                  >
+                    <RiNotificationOffLine
+                      className="size-3.5 text-foreground-icon-tertiary"
+                      aria-hidden
+                    />
+                  </span>
+                ) : null}
+              </div>
+              <Select
+                aria-label="Mailbox"
+                value={selectedMailboxId ?? ""}
+                disabled={boxes.length === 0}
+                onChange={(e) => {
+                  const mailboxId = e.target.value;
+                  if (mailboxId && mailboxId !== selectedMailboxId) {
+                    go(inboxUrl({ mailboxId }));
+                  }
+                }}
+                className="h-10 w-full lg:h-8"
+              >
+                {personal.length > 0 && (
+                  <optgroup label="Personal">
+                    {personal.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName || m.address}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {groups.length > 0 && (
+                  <optgroup label="Groups">
+                    {groups.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName || m.address}
+                        {m.isMuted ? " (muted)" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </Select>
+            </div>
+
+            <div data-tour="sidebar-categories">
+              <SectionLabel
+                open={openSections.categories}
+                onToggle={() => toggleSection("categories")}
+              >
+                Categories
+              </SectionLabel>
+              {openSections.categories &&
+                CATEGORY_NAV.map((cat) => {
+                  const active =
+                    isInbox &&
+                    !isFolderView &&
+                    !activeLabelId &&
+                    activeCategory === cat.id;
+                  return (
+                    <NavRow
+                      key={cat.id}
+                      active={active}
+                      onClick={() => go(inboxUrl({ category: cat.id }))}
+                      icon={cat.icon}
+                      endsAdornment={
+                        <UnreadBadge
+                          count={unreadByCategory[cat.id]}
+                          label={cat.label}
+                        />
+                      }
+                    >
+                      {cat.label}
+                    </NavRow>
+                  );
+                })}
+            </div>
+
+            <div data-tour="sidebar-labels">
+              <SectionLabel
+                open={openSections.labels}
+                onToggle={() => toggleSection("labels")}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings("labels")}
+                    aria-label="New label"
+                    className="flex size-9 rounded-full items-center justify-center text-foreground-icon-tertiary hover:bg-background-secondary-hover hover:text-foreground-icon-primary lg:size-auto lg:p-1"
+                  >
+                    <RiAddLine className="size-4" aria-hidden />
+                  </button>
+                }
+              >
+                Labels
+              </SectionLabel>
+              {openSections.labels &&
+                (labels.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings("labels")}
+                    className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-2-regular text-text-tertiary hover:bg-background-primary-hover hover:text-text-secondary lg:h-8"
+                  >
+                    <RiPriceTag3Line className="size-4" aria-hidden />
+                    Create a label
+                  </button>
+                ) : (
+                  labels.map((label) => (
+                    <NavRow
+                      key={label.id}
+                      active={
+                        isInbox && !isFolderView && activeLabelId === label.id
+                      }
+                      onClick={() => go(inboxUrl({ label: label.id }))}
+                      icon={() => (
+                        <span
+                          className={cx(
+                            "block size-2 rounded-full",
+                            labelColor(label.color).dot,
+                          )}
+                        />
+                      )}
+                    >
+                      {label.name}
+                    </NavRow>
+                  ))
+                ))}
+            </div>
+
+            <SectionLabel
+              open={openSections.folders}
+              onToggle={() => toggleSection("folders")}
             >
-              Sign out
-            </Button>
+              Folders
+            </SectionLabel>
+            {openSections.folders && (
+              <>
+                <NavRow
+                  active={
+                    isInbox &&
+                    !isFolderView &&
+                    !activeLabelId &&
+                    activeCategory === "all"
+                  }
+                  onClick={() => go(inboxUrl({ category: "all" }))}
+                  icon={RiMailLine}
+                  endsAdornment={
+                    <UnreadBadge count={totalUnread} label="All mail" />
+                  }
+                >
+                  All mail
+                </NavRow>
+                <NavRow
+                  active={isStarredView}
+                  onClick={() =>
+                    go(withMailboxParam("/starred", selectedMailboxId))
+                  }
+                  icon={RiStarLine}
+                >
+                  Starred
+                </NavRow>
+                <NavRow
+                  active={isSentView}
+                  onClick={() =>
+                    go(withMailboxParam("/sent", selectedMailboxId))
+                  }
+                  icon={RiSendPlaneLine}
+                >
+                  Sent
+                </NavRow>
+                <NavRow
+                  active={pathname === "/drafts"}
+                  onClick={() =>
+                    go(withMailboxParam("/drafts", selectedMailboxId))
+                  }
+                  icon={RiDraftLine}
+                >
+                  Drafts
+                </NavRow>
+                <NavRow
+                  active={pathname === "/scheduled"}
+                  onClick={() =>
+                    go(withMailboxParam("/scheduled", selectedMailboxId))
+                  }
+                  icon={RiCalendarScheduleLine}
+                  dataTour="sidebar-scheduled"
+                >
+                  Scheduled
+                </NavRow>
+                <NavRow
+                  active={isArchivedView}
+                  onClick={() =>
+                    go(withMailboxParam("/archived", selectedMailboxId))
+                  }
+                  icon={RiArchiveLine}
+                >
+                  Archived
+                </NavRow>
+                <NavRow
+                  active={
+                    isInbox &&
+                    !isFolderView &&
+                    !activeLabelId &&
+                    activeCategory === "spam"
+                  }
+                  onClick={() => go(inboxUrl({ category: "spam" }))}
+                  icon={RiSpam2Line}
+                  endsAdornment={
+                    <UnreadBadge count={unreadByCategory.spam} label="Spam" />
+                  }
+                >
+                  Spam
+                </NavRow>
+                <NavRow
+                  active={isTrashView}
+                  onClick={() =>
+                    go(withMailboxParam("/trash", selectedMailboxId))
+                  }
+                  icon={RiDeleteBin6Line}
+                >
+                  Trash
+                </NavRow>
+                <NavRow
+                  active={pathname === "/contacts"}
+                  onClick={() =>
+                    go(withMailboxParam("/contacts", selectedMailboxId))
+                  }
+                  icon={RiContactsBook2Line}
+                  dataTour="sidebar-contacts"
+                >
+                  Contacts
+                </NavRow>
+              </>
+            )}
+
+            <SectionLabel
+              open={openSections.account}
+              onToggle={() => toggleSection("account")}
+            >
+              Account
+            </SectionLabel>
+            {openSections.account && (
+              <>
+                <NavRow
+                  onClick={() => {
+                    onOpenSettings();
+                    onClose?.();
+                  }}
+                  icon={RiSettings4Line}
+                  dataTour="sidebar-settings"
+                >
+                  Settings
+                </NavRow>
+                {pwa.canInstall && (
+                  <NavRow
+                    onClick={() => {
+                      onClose?.();
+                      void promptPwaInstall();
+                    }}
+                    icon={RiInstallLine}
+                  >
+                    Install app
+                  </NavRow>
+                )}
+                <NavRow
+                  onClick={() => {
+                    onClose?.();
+                    startTour();
+                  }}
+                  icon={RiCompass3Line}
+                >
+                  Take a tour
+                </NavRow>
+                {user?.role === "owner" && (
+                  <NavRow
+                    onClick={() => {
+                      onClose?.();
+                      openAdmin();
+                    }}
+                    icon={RiShieldUserLine}
+                  >
+                    Admin
+                  </NavRow>
+                )}
+                <NavRow
+                  onClick={() => setSignOutOpen(true)}
+                  icon={RiLogoutBoxRLine}
+                >
+                  Sign out
+                </NavRow>
+              </>
+            )}
+          </nav>
+        </div>
+
+        <div className="shrink-0 border-t border-separator-border px-3 pb-3 pt-2">
+          <div className="flex items-center gap-2.5 px-1 py-1.5">
+            <Avatar
+              name={user?.firstName ?? "?"}
+              seed={user?.email}
+              size={30}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-body-2-medium text-text-primary">
+                Howdy! {user?.firstName}
+              </div>
+              <div className="truncate text-body-2-regular text-xs! text-text-tertiary">
+                {user?.email}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      </aside>
+      {signOutOpen && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSignOutOpen(false);
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Sign out?"
+            className="w-full max-w-sm rounded-2xl border border-border-button-default bg-background-primary-default p-5 shadow-xl"
+          >
+            <h2 className="text-title-3-semibold text-text-primary">
+              Sign out?
+            </h2>
+            <p className="mt-1.5 text-body-2-regular text-text-secondary">
+              You will need to sign in again to access your mail.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setSignOutOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  setSignOutOpen(false);
+                  void handleLogout();
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

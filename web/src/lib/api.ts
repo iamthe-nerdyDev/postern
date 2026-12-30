@@ -51,6 +51,7 @@ import {
   listMessages,
   listPasskeys,
   listScheduled,
+  listSessions as listSessionsSdk,
   listSignatures,
   listThreads,
   login as loginSdk,
@@ -64,10 +65,13 @@ import {
   pushStatus as pushStatusSdk,
   replyToThread,
   retryScheduled,
+  revokeOtherSessions as revokeOtherSessionsSdk,
+  revokeSession as revokeSessionSdk,
   saveAiSettings,
   sendMessage as sendMessageSdk,
   setMailboxMute,
   setThreadCategory,
+  syncMailbox,
   subscribePush as subscribePushSdk,
   testPush as testPushSdk,
   testSignature,
@@ -84,6 +88,7 @@ import {
   type AiSettings,
   type AiStatus,
   type AppUser,
+  type AuthSession,
   type CategorySource,
   type Contact,
   type Draft,
@@ -111,6 +116,35 @@ client.setConfig({
   credentials: "include",
 });
 
+const AUTH_CREDENTIAL_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/password",
+  "/api/auth/passkey/login/options",
+  "/api/auth/passkey/login/verify",
+]);
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+client.interceptors.response.use((response, request) => {
+  if (response.status === 401) {
+    try {
+      const origin =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : "http://localhost";
+      const path = new URL(request.url, origin).pathname;
+      if (!AUTH_CREDENTIAL_PATHS.has(path)) unauthorizedHandler?.();
+    } catch {
+      unauthorizedHandler?.();
+    }
+  }
+  return response;
+});
+
 export type {
   AdminGroup,
   AdminSettings,
@@ -118,6 +152,7 @@ export type {
   AiSettings,
   AiStatus,
   AppUser,
+  AuthSession,
   CategorySource,
   Contact,
   Draft,
@@ -209,6 +244,13 @@ export const api = {
     return { ok: true } as const;
   },
   me: () => unwrap<{ user: AppUser }>(meSdk()),
+  sessions: () => unwrap<{ sessions: AuthSession[] }>(listSessionsSdk()),
+  revokeSession: async (id: string) => {
+    await unwrap(revokeSessionSdk({ path: { id } }));
+    return { ok: true } as const;
+  },
+  revokeOtherSessions: () =>
+    unwrap<{ ok: boolean; revoked: number }>(revokeOtherSessionsSdk()),
   changePassword: async (currentPassword: string, newPassword: string) => {
     await unwrap(changePassword({ body: { currentPassword, newPassword } }));
     return { ok: true } as const;
@@ -248,6 +290,22 @@ export const api = {
   setMailboxMute: async (id: string, isMuted: boolean) => {
     await unwrap(setMailboxMute({ path: { id }, body: { isMuted } }));
   },
+  syncMailbox: (id: string, maxImported?: number) =>
+    unwrap<{
+      ok: boolean;
+      mailboxId: string;
+      address: string;
+      imported: number;
+      skipped: number;
+      failed: number;
+      scanned: number;
+      hasMore: boolean;
+    }>(
+      syncMailbox({
+        path: { id },
+        body: maxImported ? { maxImported } : {},
+      }),
+    ),
 
   threads: (mailboxId?: string) =>
     unwrap<{ threads: ThreadSummary[] }>(
@@ -574,7 +632,13 @@ export const api = {
     await unwrap(unsubscribePushSdk({ query: { endpoint } }));
     return { ok: true } as const;
   },
-  testPush: () => unwrap<{ ok: boolean; sent: number }>(testPushSdk()),
+  testPush: () =>
+    unwrap<{
+      ok: boolean;
+      sent: number;
+      failed: number;
+      errors: string[];
+    }>(testPushSdk()),
 };
 
 export async function uploadFile(

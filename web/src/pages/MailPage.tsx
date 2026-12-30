@@ -30,6 +30,7 @@ import { queryKeys } from "../lib/query";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { Sidebar } from "../components/Sidebar";
 import { Spinner } from "../components/Spinner";
+import { PullToRefresh } from "../components/PullToRefresh";
 import { TopBar } from "../components/TopBar";
 import {
   Avatar,
@@ -141,8 +142,11 @@ export function MailPage() {
   const isStarredView =
     location.pathname === "/starred" ||
     (Boolean(threadId) && searchParams.get("from") === "starred");
+  const isSentView =
+    location.pathname === "/sent" ||
+    (Boolean(threadId) && searchParams.get("from") === "sent");
   const category: "all" | MailCategory =
-    isTrash || isArchivedView || isStarredView
+    isTrash || isArchivedView || isStarredView || isSentView
       ? "all"
       : parseCategoryFilter(categoryParam);
 
@@ -194,7 +198,7 @@ export function MailPage() {
     (Boolean(activeMailboxId) && showList && threadsQuery.isPending);
 
   const activeLabel =
-    !isTrash && !isArchivedView && !isStarredView && labelFilter
+    !isTrash && !isArchivedView && !isStarredView && !isSentView && labelFilter
       ? labels.find((l) => l.id === labelFilter)
       : undefined;
 
@@ -203,6 +207,9 @@ export function MailPage() {
       threads.filter((t) => {
         if (isTrash) {
           if (!t.isTrashed) return false;
+        } else if (isSentView) {
+          if (t.isTrashed || t.isArchived || t.lastDirection !== "out")
+            return false;
         } else if (isStarredView) {
           if (!t.isStarred || t.isTrashed) return false;
         } else if (isArchivedView) {
@@ -211,6 +218,7 @@ export function MailPage() {
           if (t.isTrashed || t.isArchived) return false;
           if (activeLabel && !(t.labelIds ?? []).includes(activeLabel.id))
             return false;
+          if (category !== "all" && t.lastDirection === "out") return false;
           if (
             !activeLabel &&
             category !== "all" &&
@@ -233,6 +241,7 @@ export function MailPage() {
       category,
       query,
       isTrash,
+      isSentView,
       isStarredView,
       isArchivedView,
     ],
@@ -257,7 +266,9 @@ export function MailPage() {
         ? "archived"
         : isStarredView
           ? "starred"
-          : "mail"
+          : isSentView
+            ? "sent"
+            : "mail"
   }|${activeMailboxId ?? ""}|${activeLabel?.id ?? ""}|${category}`;
 
   const listIsEmpty = !loading && visibleThreads.length === 0 && !threadId;
@@ -266,6 +277,7 @@ export function MailPage() {
     !isTrash &&
     !isArchivedView &&
     !isStarredView &&
+    !isSentView &&
     category !== "primary";
 
   useEffect(() => {
@@ -468,6 +480,7 @@ export function MailPage() {
     if (isTrash) params.set("from", "trash");
     else if (isArchivedView) params.set("from", "archived");
     else if (isStarredView) params.set("from", "starred");
+    else if (isSentView) params.set("from", "sent");
     if (activeMailboxId) params.set("mailbox", activeMailboxId);
     const q = params.toString();
     navigate(`/t/${t.id}${q ? `?${q}` : ""}`);
@@ -484,7 +497,9 @@ export function MailPage() {
         ? "/archived"
         : isStarredView
           ? "/starred"
-          : "/";
+          : isSentView
+            ? "/sent"
+            : "/";
     navigate(`${base}${q ? `?${q}` : ""}`);
   }
 
@@ -554,7 +569,9 @@ export function MailPage() {
                 ? "Archived"
                 : isStarredView
                   ? "Starred"
-                  : "Inbox"
+                  : isSentView
+                    ? "Sent"
+                    : "Inbox"
           }
           onMenu={() => {
             if (isDesktopNav) toggleSidebar();
@@ -620,25 +637,28 @@ export function MailPage() {
                     />
                   </button>
                 )}
-                {!isTrash && !isArchivedView && !isStarredView && (
-                  <button
-                    type="button"
-                    onClick={sortWithAi}
-                    disabled={sorting || !active}
-                    title={
-                      aiStatus.configured
-                        ? "Classify unlabeled threads with AI"
-                        : "Configure AI in Settings"
-                    }
-                    className="ms-auto flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border-button-default px-2 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary disabled:opacity-50"
-                  >
-                    <RiSparklingLine
-                      className={cx("size-3.5", sorting && "animate-pulse")}
-                      aria-hidden
-                    />
-                    {sorting ? "Sorting…" : "Sort with AI"}
-                  </button>
-                )}
+                {!isTrash &&
+                  !isArchivedView &&
+                  !isStarredView &&
+                  !isSentView && (
+                    <button
+                      type="button"
+                      onClick={sortWithAi}
+                      disabled={sorting || !active}
+                      title={
+                        aiStatus.configured
+                          ? "Classify unlabeled threads with AI"
+                          : "Configure AI in Settings"
+                      }
+                      className="ms-auto flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border-button-default px-2 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary disabled:opacity-50"
+                    >
+                      <RiSparklingLine
+                        className={cx("size-3.5", sorting && "animate-pulse")}
+                        aria-hidden
+                      />
+                      {sorting ? "Sorting…" : "Sort with AI"}
+                    </button>
+                  )}
               </div>
 
               <div className="px-4 pb-3">
@@ -659,7 +679,7 @@ export function MailPage() {
             </div>
 
             {!loading && visibleThreads.length > 0 && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-4 py-2">
+              <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-3 sm:px-4 py-2">
                 <SelectionCheckbox
                   checked={allSelected}
                   indeterminate={someSelected}
@@ -784,13 +804,22 @@ export function MailPage() {
               </BulkActionBar>
             )}
 
-            <div
-              className={cx(
-                "min-h-0 flex-1",
-                listIsEmpty
-                  ? "flex items-center justify-center overflow-y-auto"
-                  : "overflow-y-auto",
-              )}
+            <PullToRefresh
+              disabled={!activeMailboxId}
+              scrollClassName={
+                listIsEmpty ? "flex items-center justify-center" : undefined
+              }
+              onRefresh={async () => {
+                if (!activeMailboxId) return;
+                await Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.threads(activeMailboxId),
+                  }),
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.mailboxes,
+                  }),
+                ]);
+              }}
             >
               {loading ? (
                 <div className="flex flex-col gap-2 p-3">
@@ -815,10 +844,12 @@ export function MailPage() {
                           ? "archive"
                           : isStarredView
                             ? "starred"
-                            : activeLabel ||
-                                (category !== "all" && category !== "primary")
+                            : isSentView
                               ? "search"
-                              : "inbox"
+                              : activeLabel ||
+                                  (category !== "all" && category !== "primary")
+                                ? "search"
+                                : "inbox"
                   }
                   title={
                     query
@@ -829,13 +860,15 @@ export function MailPage() {
                           ? "Nothing in archive"
                           : isStarredView
                             ? "Nothing in starred"
-                            : activeLabel
-                              ? `Nothing in "${activeLabel.name}"`
-                              : category === "all"
-                                ? "No messages yet"
-                                : category === "primary"
-                                  ? "Nothing in primary"
-                                  : `Nothing in ${CATEGORY_META[category].label.toLowerCase()}`
+                            : isSentView
+                              ? "Nothing in sent"
+                              : activeLabel
+                                ? `Nothing in "${activeLabel.name}"`
+                                : category === "all"
+                                  ? "No messages yet"
+                                  : category === "primary"
+                                    ? "Nothing in primary"
+                                    : `Nothing in ${CATEGORY_META[category].label.toLowerCase()}`
                   }
                 />
               ) : (
@@ -965,7 +998,7 @@ export function MailPage() {
                   })}
                 </ul>
               )}
-            </div>
+            </PullToRefresh>
           </section>
 
           {!listIsEmpty && (
@@ -975,7 +1008,21 @@ export function MailPage() {
                   <Spinner />
                 </div>
               ) : threadId ? (
-                <div className="min-h-0 flex-1 overflow-y-auto">
+                <PullToRefresh
+                  onRefresh={async () => {
+                    await Promise.all([
+                      queryClient.invalidateQueries({
+                        queryKey: queryKeys.thread(threadId),
+                      }),
+                      queryClient.invalidateQueries({
+                        queryKey: queryKeys.messages(threadId),
+                      }),
+                      queryClient.invalidateQueries({
+                        queryKey: queryKeys.mailboxes,
+                      }),
+                    ]);
+                  }}
+                >
                   <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
                     <ThreadView
                       threadId={threadId}
@@ -983,7 +1030,7 @@ export function MailPage() {
                       onClose={closeThread}
                     />
                   </div>
-                </div>
+                </PullToRefresh>
               ) : (
                 <div className="flex flex-1 items-center justify-center">
                   <Empty illustration="mail" title="Select a message" />

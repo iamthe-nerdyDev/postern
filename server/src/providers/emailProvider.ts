@@ -1,3 +1,32 @@
+export interface ProviderAddress {
+  email?: string;
+  name?: string;
+}
+
+export interface SentEmailSummary {
+  id: string;
+  from?: string;
+  to?: string[];
+  subject?: string;
+  created_at?: string;
+  last_event?: string;
+}
+
+export interface SentEmailContent {
+  html?: string;
+  text?: string;
+  headers?: Record<string, unknown>;
+  from?: ProviderAddress;
+  to?: ProviderAddress[];
+  cc?: ProviderAddress[];
+  bcc?: ProviderAddress[];
+  reply_to?: ProviderAddress[];
+  subject?: string;
+  message_id?: string;
+  created_at?: string;
+  last_event?: string;
+}
+
 export interface EmailProvider {
   send(params: {
     from: string;
@@ -47,4 +76,20 @@ export interface EmailProvider {
   listReceivedEmails(
     limit?: number,
   ): Promise<Array<{ id: string; created_at?: string }>>;
+
+  listReceivedEmailsForRecipient(params: {
+    recipient: string;
+    limit?: number;
+    after?: string;
+  }): Promise<{
+    emails: Array<{ id: string; created_at?: string }>;
+    hasMore: boolean;
+  }>;
+
+  listSentEmails(params: {
+    limit?: number;
+    after?: string;
+  }): Promise<{ emails: SentEmailSummary[]; hasMore: boolean }>;
+
+  getSentEmail(emailId: string): Promise<SentEmailContent>;
 }

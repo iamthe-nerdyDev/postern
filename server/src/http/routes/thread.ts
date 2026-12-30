@@ -115,6 +115,13 @@ export function threadRoutes(
       const threads = await container.threadRepository.findByMailbox(
         mailboxId || "",
       );
+      const messageCounts = await container.messageRepository.countByThreadIds(
+        threads.map((t) => t.id),
+      );
+      const lastDirections =
+        await container.messageRepository.latestDirectionByThreadIds(
+          threads.map((t) => t.id),
+        );
 
       const enriched = await Promise.all(
         threads.map(async (t) => {
@@ -129,7 +136,8 @@ export function threadRoutes(
             mailboxId: t.mailboxId,
             subject: t.subject,
             snippet: t.snippet,
-            messageCount: t.messageCount,
+            messageCount: messageCounts.get(t.id) ?? 0,
+            lastDirection: lastDirections.get(t.id) ?? "in",
             lastMessageAt: t.lastMessageAt,
             participants: t.participants,
             category: t.category ?? "primary",
@@ -158,13 +166,16 @@ export function threadRoutes(
       user.id,
       id,
     );
+    const messageCount = await container.messageRepository.countByThread(
+      thread.id,
+    );
 
     return c.json({
       id: thread.id,
       mailboxId: thread.mailboxId,
       subject: thread.subject,
       participants: thread.participants,
-      messageCount: thread.messageCount,
+      messageCount,
       snippet: thread.snippet,
       lastMessageAt: thread.lastMessageAt,
       category: thread.category ?? "primary",

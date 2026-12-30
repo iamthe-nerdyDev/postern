@@ -28,6 +28,15 @@ export type AppUser = {
     notifyOnCc?: boolean;
 };
 
+export type AuthSession = {
+    id: string;
+    current: boolean;
+    createdAt: string;
+    expiresAt: string;
+    ip?: string;
+    userAgent?: string;
+};
+
 export type AppConfig = {
     appName: string;
     vapidPublicKey: string;
@@ -86,6 +95,7 @@ export type ThreadSummary = {
     subject: string;
     snippet: string;
     messageCount: number;
+    lastDirection?: 'in' | 'out';
     lastMessageAt: string;
     participants: Array<string>;
     category?: MailCategory;
@@ -453,6 +463,21 @@ export type AdminSettings = {
     ownerAddress: string;
 };
 
+export type MailboxSyncRequest = {
+    maxImported?: number;
+};
+
+export type MailboxSyncResponse = {
+    ok: boolean;
+    mailboxId: string;
+    address: string;
+    imported: number;
+    skipped: number;
+    failed: number;
+    scanned: number;
+    hasMore: boolean;
+};
+
 export type MailboxMuteRequest = {
     isMuted: boolean;
 };
@@ -536,6 +561,52 @@ export type LogoutResponses = {
 };
 
 export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
+
+export type RevokeOtherSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/sessions';
+};
+
+export type RevokeOtherSessionsResponses = {
+    200: {
+        ok: boolean;
+        revoked: number;
+    };
+};
+
+export type RevokeOtherSessionsResponse = RevokeOtherSessionsResponses[keyof RevokeOtherSessionsResponses];
+
+export type ListSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/sessions';
+};
+
+export type ListSessionsResponses = {
+    200: {
+        sessions: Array<AuthSession>;
+    };
+};
+
+export type ListSessionsResponse = ListSessionsResponses[keyof ListSessionsResponses];
+
+export type RevokeSessionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/auth/sessions/{id}';
+};
+
+export type RevokeSessionResponses = {
+    200: OkResponse;
+};
+
+export type RevokeSessionResponse = RevokeSessionResponses[keyof RevokeSessionResponses];
 
 export type MeData = {
     body?: never;
@@ -717,6 +788,21 @@ export type ListMailboxesResponses = {
 };
 
 export type ListMailboxesResponse = ListMailboxesResponses[keyof ListMailboxesResponses];
+
+export type SyncMailboxData = {
+    body?: MailboxSyncRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mailboxes/{id}/sync';
+};
+
+export type SyncMailboxResponses = {
+    200: MailboxSyncResponse;
+};
+
+export type SyncMailboxResponse = SyncMailboxResponses[keyof SyncMailboxResponses];
 
 export type SetMailboxMuteData = {
     body: MailboxMuteRequest;
@@ -1452,6 +1538,8 @@ export type TestPushResponses = {
     200: {
         ok: boolean;
         sent: number;
+        failed: number;
+        errors: Array<string>;
     };
 };
 

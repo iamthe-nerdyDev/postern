@@ -5,6 +5,7 @@ import { MessageRepository } from "../repositories/message";
 import { sanitizeEmailHtml } from "./sanitize";
 import { ThreadRepository } from "../repositories/thread";
 import { ThreadingService } from "./threading";
+import { parseMessageIds } from "./emailHeaders";
 import { UserRepository } from "../repositories/user";
 import { EmailProvider } from "../providers/emailProvider";
 import { NotFoundError } from "../errors";
@@ -97,9 +98,12 @@ export class SendingService {
       const thread = await this.threadRepository.findById(threadId);
       if (!thread) throw new NotFoundError("Thread not found");
       threadSubject = thread.subject;
-      references = [...thread.rfcMessageIds, ...(params.references ?? [])];
-      if (thread.rfcMessageIds[thread.rfcMessageIds.length - 1]) {
-        inReplyTo = thread.rfcMessageIds[thread.rfcMessageIds.length - 1];
+      const threadRfcIds = parseMessageIds(thread.rfcMessageIds);
+      references = [
+        ...new Set([...threadRfcIds, ...(params.references ?? [])]),
+      ];
+      if (threadRfcIds[threadRfcIds.length - 1]) {
+        inReplyTo = threadRfcIds[threadRfcIds.length - 1];
       }
     } else {
       const normalizedSubject = this.threading.normalizeSubject(params.subject);
@@ -209,6 +213,31 @@ export class SendingService {
             createdAt: new Date(),
             updatedAt: new Date(),
           } as any);
+
+          const failedThread = await this.threadRepository.findById(threadId);
+          if (failedThread) {
+            const failedParticipants = [
+              ...new Set([
+                ...failedThread.participants,
+                from.address.toLowerCase(),
+                ...params.to.map((a) => a.toLowerCase()),
+              ]),
+            ];
+            const failedSnippet = text.slice(0, 140);
+            const previousLastMessageAt = failedThread.lastMessageAt;
+            const isNewest =
+              !previousLastMessageAt || occurredAt >= previousLastMessageAt;
+
+            await this.threadRepository.updateLastMessage(threadId, {
+              lastMessageAt: isNewest ? occurredAt : previousLastMessageAt,
+              messageCount: (failedThread.messageCount ?? 0) + 1,
+              snippet: isNewest
+                ? failedSnippet
+                : (failedThread.snippet ?? failedSnippet),
+              participants: failedParticipants,
+              rfcMessageIds: parseMessageIds(failedThread.rfcMessageIds),
+            });
+          }
         } catch (recordError) {
           console.error(
             "Could not record failed outbound message:",
@@ -265,7 +294,7 @@ export class SendingService {
         ]);
 
     const allRfcIds = threadDoc
-      ? [...new Set([...threadDoc.rfcMessageIds])]
+      ? [...new Set(parseMessageIds(threadDoc.rfcMessageIds))]
       : [];
 
     await this.threadRepository.updateLastMessage(threadId, {
@@ -286,7 +315,9 @@ export class SendingService {
           : mailbox.memberUserIds;
 
       for (const uid of memberUserIds) {
-        await this.threadStateRepository.upsert(uid, threadId, {});
+        await this.threadStateRepository.upsert(uid, threadId, {
+          isRead: true,
+        });
       }
     }
 
