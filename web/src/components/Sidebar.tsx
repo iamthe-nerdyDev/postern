@@ -25,6 +25,7 @@ import {
   RiArrowRightSLine,
   RiStarLine,
   RiSendPlaneLine,
+  RiPencilLine,
 } from "@remixicon/react";
 import { api } from "../lib/api";
 import { queryKeys } from "../lib/query";
@@ -122,7 +123,7 @@ function NavRow({
       aria-current={active ? "page" : undefined}
       data-tour={dataTour}
       className={cx(
-        "flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium transition-colors outline-none lg:h-8",
+        "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium transition-colors outline-none lg:h-8",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
         active
           ? "bg-background-primary-default text-text-primary ring-1 ring-separator-border"
@@ -197,11 +198,13 @@ export function Sidebar({
   onOpenSettings,
   onClose,
   onCollapse,
+  onCompose,
 }: {
   activeMailboxId?: string;
   onOpenSettings: (section?: string) => void;
   onClose?: () => void;
   onCollapse?: () => void;
+  onCompose?: () => void;
 }) {
   const { user, logout } = useAuth();
   const { labels } = useLabels();
@@ -324,6 +327,15 @@ export function Sidebar({
     return () => el.removeEventListener("scroll", onScroll);
   }, [scrollKey]);
 
+  useEffect(() => {
+    if (!signOutOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setSignOutOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [signOutOpen]);
+
   return (
     <>
       <aside className="flex h-full w-full flex-col bg-background-secondary-default">
@@ -376,7 +388,7 @@ export function Sidebar({
                     go(inboxUrl({ mailboxId }));
                   }
                 }}
-                className="h-10 w-full lg:h-8"
+                className="h-9 w-full lg:h-8"
               >
                 {personal.length > 0 && (
                   <optgroup label="Personal">
@@ -399,6 +411,17 @@ export function Sidebar({
                 )}
               </Select>
             </div>
+
+            {onCompose && (
+              <Button
+                type="button"
+                onClick={onCompose}
+                leadingIcon={RiPencilLine}
+                className="w-full items-center gap-1 rounded-lg px-2 text-start text-body-medium h-9 my-2 hidden lg:flex"
+              >
+                Compose
+              </Button>
+            )}
 
             <div data-tour="sidebar-categories">
               <SectionLabel

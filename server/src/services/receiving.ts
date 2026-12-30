@@ -116,7 +116,11 @@ export class ReceivingService {
     }
 
     const snippet = plainText.slice(0, 140);
-    const now = new Date();
+    const headersDate = getHeader(headers, "date");
+    const receivedAt =
+      this.parseEmailDate(
+        typeof headersDate === "string" ? headersDate : undefined,
+      ) ?? new Date();
     const pushContexts: PushMailContext[] = [];
 
     for (const { mailboxAddress, role } of recipients) {
@@ -147,7 +151,7 @@ export class ReceivingService {
           lastMessageAt: t.lastMessageAt,
         })),
         { inReplyTo, references, from, to, cc, subject },
-        now,
+        receivedAt,
       );
 
       let finalThreadId: string;
@@ -174,9 +178,9 @@ export class ReceivingService {
           ],
           messageCount: 0,
           snippet,
-          lastMessageAt: now,
-          createdAt: now,
-          updatedAt: now,
+          lastMessageAt: receivedAt,
+          createdAt: receivedAt,
+          updatedAt: receivedAt,
         } as any);
 
         finalThreadId = newThreadId;
@@ -236,16 +240,16 @@ export class ReceivingService {
         ),
         recipientRole: role,
         status: "received",
-        occurredAt: now,
-        createdAt: now,
-        updatedAt: now,
+        occurredAt: receivedAt,
+        createdAt: receivedAt,
+        updatedAt: receivedAt,
       } as any);
 
       const previousLastMessageAt = threadDoc?.lastMessageAt;
-      const isNewest = !previousLastMessageAt || now >= previousLastMessageAt;
+      const isNewest = !previousLastMessageAt || receivedAt >= previousLastMessageAt;
 
       await this.threadRepository.updateLastMessage(finalThreadId, {
-        lastMessageAt: isNewest ? now : previousLastMessageAt,
+        lastMessageAt: isNewest ? receivedAt : previousLastMessageAt,
         messageCount: (threadDoc?.messageCount ?? 0) + 1,
         snippet: isNewest ? snippet : (threadDoc?.snippet ?? snippet),
         participants: allParticipants,

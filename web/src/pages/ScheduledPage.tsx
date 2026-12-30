@@ -22,6 +22,8 @@ import { useAuth } from "../context/AuthContext";
 import { queryKeys } from "../lib/query";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { AppShell } from "../components/AppShell";
+import { Composer } from "../components/Composer";
+import { PullToRefresh } from "../components/PullToRefresh";
 import { EmailViewer } from "../components/EmailViewer";
 import {
   BulkActionBar,
@@ -117,6 +119,7 @@ export function ScheduledPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [composing, setComposing] = useState(false);
 
   const scheduledQuery = useQuery({
     queryKey: queryKeys.scheduled,
@@ -280,23 +283,7 @@ export function ScheduledPage() {
   }
 
   return (
-    <AppShell
-      title="Scheduled"
-      fill
-      actions={
-        <Button
-          variant="secondary"
-          leadingIcon={RiRefreshLine}
-          onClick={() => {
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.scheduled,
-            });
-          }}
-        >
-          Refresh
-        </Button>
-      }
-    >
+    <AppShell title="Scheduled" fill onCompose={() => setComposing(true)}>
       <div className="flex min-h-0 flex-1">
         <section
           className={cx(
@@ -340,13 +327,16 @@ export function ScheduledPage() {
             </BulkActionBar>
           )}
 
-          <div
-            className={cx(
-              "min-h-0 flex-1",
-              listIsEmpty
-                ? "flex items-center justify-center overflow-y-auto"
-                : "overflow-y-auto",
-            )}
+          <PullToRefresh
+            disabled={!activeMailbox}
+            onRefresh={async () => {
+              await queryClient.invalidateQueries({
+                queryKey: queryKeys.scheduled,
+              });
+              await queryClient.invalidateQueries({
+                queryKey: queryKeys.mailboxes,
+              });
+            }}
           >
             {loading ? (
               <div className="flex flex-col gap-2 p-3">
@@ -361,7 +351,9 @@ export function ScheduledPage() {
                 ))}
               </div>
             ) : items.length === 0 ? (
-              <Empty illustration="scheduled" title="Nothing in scheduled" />
+              <div className="flex min-h-0 h-full items-center justify-center">
+                <Empty illustration="scheduled" title="Nothing in scheduled" />
+              </div>
             ) : (
               <ul className="divide-y divide-separator-border">
                 {items.map((item) => {
@@ -446,7 +438,7 @@ export function ScheduledPage() {
                 })}
               </ul>
             )}
-          </div>
+          </PullToRefresh>
         </section>
 
         {!listIsEmpty && (
@@ -495,6 +487,13 @@ export function ScheduledPage() {
           </section>
         )}
       </div>
+      {composing && activeMailbox && (
+        <Composer
+          mailbox={activeMailbox}
+          onClose={() => setComposing(false)}
+          onSent={() => setComposing(false)}
+        />
+      )}
     </AppShell>
   );
 }

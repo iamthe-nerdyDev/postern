@@ -18,6 +18,7 @@ import {
   RiStarLine,
   RiPriceTag3Line,
   RiCloseLine,
+  RiPencilLine,
 } from "@remixicon/react";
 import {
   api,
@@ -35,7 +36,6 @@ import { TopBar } from "../components/TopBar";
 import {
   Avatar,
   Badge,
-  Button,
   Empty,
   Input,
   Skeleton,
@@ -508,6 +508,7 @@ export function MailPage() {
       activeMailboxId={activeMailboxId ?? undefined}
       onOpenSettings={(section) => openSettings(section)}
       onCollapse={() => setSidebarCollapsed(true)}
+      onCompose={() => setComposing(true)}
     />
   );
   const mobileSidebar = (
@@ -515,6 +516,7 @@ export function MailPage() {
       activeMailboxId={activeMailboxId ?? undefined}
       onOpenSettings={(section) => openSettings(section)}
       onClose={() => setMobileNav(false)}
+      onCompose={() => setComposing(true)}
     />
   );
 
@@ -578,16 +580,6 @@ export function MailPage() {
             else setMobileNav(true);
           }}
           sidebarCollapsed={sidebarCollapsed}
-          actions={
-            <Button
-              leadingIcon={RiMailLine}
-              onClick={() => setComposing(true)}
-              disabled={!active}
-              data-tour="compose-button"
-            >
-              Compose
-            </Button>
-          }
         />
 
         <div className="flex min-h-0 flex-1">
@@ -1047,6 +1039,17 @@ export function MailPage() {
           onClose={() => setComposing(false)}
           onSent={() => setComposing(false)}
         />
+      )}
+      {!isDesktop && (
+        <button
+          type="button"
+          onClick={() => setComposing(true)}
+          aria-label="Compose"
+          className="fixed px-3.25 text-sm font-display gap-1.5 font-medium h-10 bottom-6 end-6 z-20 flex items-center justify-center rounded-full border border-border-button-default bg-background-primary-default shadow-xl text-text-primary hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        >
+          <RiPencilLine className="size-4" aria-hidden />
+          Compose
+        </button>
       )}
     </div>
   );

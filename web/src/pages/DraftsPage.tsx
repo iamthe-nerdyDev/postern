@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiDeleteBinLine, RiEditLine, RiMailLine } from "@remixicon/react";
+import { RiDeleteBinLine, RiEditLine } from "@remixicon/react";
 import { api, ApiError, type Draft, type Mailbox } from "../lib/api";
 import { useToast } from "../context/ToastContext";
 import { queryKeys } from "../lib/query";
 import { AppShell } from "../components/AppShell";
 import { Composer } from "../components/Composer";
-import { Avatar, Button, Empty, Skeleton } from "../components/ui";
+import { Avatar, Empty, Skeleton } from "../components/ui";
 import {
   BulkActionBar,
   BulkActionButton,
   SelectionCheckbox,
 } from "../components/Selection";
-import { resolveActiveMailbox, withMailboxParam } from "../lib/mailbox";
+import { resolveActiveMailbox } from "../lib/mailbox";
+import { PullToRefresh } from "../components/PullToRefresh";
 import { cx } from "@/utils/cx";
 
 function formatDate(iso: string): string {
@@ -46,11 +47,11 @@ function recipientsLabel(draft: Draft): string {
 }
 
 export function DraftsPage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [editingDraft, setEditingDraft] = useState<Draft | null>(null);
+  const [composing, setComposing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -158,18 +159,7 @@ export function DraftsPage() {
   }
 
   return (
-    <AppShell
-      title="Drafts"
-      fill
-      actions={
-        <Button
-          leadingIcon={RiMailLine}
-          onClick={() => navigate(withMailboxParam("/", activeMailbox?.id))}
-        >
-          New message
-        </Button>
-      }
-    >
+    <AppShell title="Drafts" fill onCompose={() => setComposing(true)}>
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background-primary-default">
         {!loading && drafts.length > 0 && (
           <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-3 py-2 sm:px-5">
@@ -199,101 +189,113 @@ export function DraftsPage() {
             />
           </BulkActionBar>
         )}
-        {loading ? (
-          <div className="flex flex-1 flex-col gap-2 p-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="flex gap-3 p-2">
-                <Skeleton className="size-8 rounded-full" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-3 w-1/2" />
-                  <Skeleton className="h-3 w-3/4" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : drafts.length === 0 ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center">
-            <Empty illustration="drafts" title="Nothing in drafts" />
-          </div>
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <ul className="divide-y divide-separator-border">
-              {drafts.map((draft) => (
-                <li
-                  key={draft.id}
-                  className={cx(
-                    "flex items-start gap-2 px-3 py-2 transition-colors sm:px-5",
-                    selectedIds.has(draft.id) &&
-                      "bg-background-secondary-default",
-                  )}
-                >
-                  <div className="pt-2">
-                    <SelectionCheckbox
-                      checked={selectedIds.has(draft.id)}
-                      onChange={() => toggleSelected(draft.id)}
-                      label={
-                        selectedIds.has(draft.id)
-                          ? `Deselect draft: ${draft.subject || "(no subject)"}`
-                          : `Select draft: ${draft.subject || "(no subject)"}`
-                      }
-                      disabled={bulkDeleting || deletingId === draft.id}
-                    />
+        <PullToRefresh
+          disabled={!activeMailbox}
+          onRefresh={async () => {
+            await queryClient.invalidateQueries({
+              queryKey: queryKeys.drafts,
+            });
+            await queryClient.invalidateQueries({
+              queryKey: queryKeys.mailboxes,
+            });
+          }}
+        >
+          {loading ? (
+            <div className="flex flex-1 flex-col gap-2 p-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex gap-3 p-2">
+                  <Skeleton className="size-8 rounded-full" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-3 w-1/2" />
+                    <Skeleton className="h-3 w-3/4" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingDraft(draft)}
-                    className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-1 py-1 text-start transition-colors sm:px-2"
+                </div>
+              ))}
+            </div>
+          ) : drafts.length === 0 ? (
+            <div className="flex min-h-0 h-full items-center justify-center">
+              <Empty illustration="drafts" title="Nothing in drafts" />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ul className="divide-y divide-separator-border">
+                {drafts.map((draft) => (
+                  <li
+                    key={draft.id}
+                    className={cx(
+                      "flex items-start gap-2 px-3 py-2 transition-colors sm:px-5",
+                      selectedIds.has(draft.id) &&
+                        "bg-background-secondary-default",
+                    )}
                   >
-                    <Avatar
-                      name={draft.to[0] ?? draft.subject ?? "Draft"}
-                      seed={draft.to[0] ?? draft.id}
-                      size={32}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">
-                          {recipientsLabel(draft)}
-                        </span>
-                        <span className="shrink-0 text-body-2-regular text-text-tertiary">
-                          {formatDate(draft.updatedAt)}
-                        </span>
-                      </span>
-                      <span className="block truncate text-body-medium text-text-primary">
-                        {draft.subject.trim() || "(no subject)"}
-                      </span>
-                      {previewOf(draft) && (
-                        <span className="block truncate text-body-2-regular text-text-tertiary">
-                          {previewOf(draft)}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                  <div className="flex shrink-0 items-center gap-0.5 pt-1">
+                    <div className="pt-2">
+                      <SelectionCheckbox
+                        checked={selectedIds.has(draft.id)}
+                        onChange={() => toggleSelected(draft.id)}
+                        label={
+                          selectedIds.has(draft.id)
+                            ? `Deselect draft: ${draft.subject || "(no subject)"}`
+                            : `Select draft: ${draft.subject || "(no subject)"}`
+                        }
+                        disabled={bulkDeleting || deletingId === draft.id}
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => setEditingDraft(draft)}
-                      aria-label={`Edit draft ${draft.subject || "(no subject)"}`}
-                      title="Edit draft"
-                      className="flex size-9 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-background-secondary-hover hover:text-foreground-icon-primary sm:size-8"
+                      className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-1 py-1 text-start transition-colors sm:px-2"
                     >
-                      <RiEditLine className="size-4" aria-hidden />
+                      <Avatar
+                        name={draft.to[0] ?? draft.subject ?? "Draft"}
+                        seed={draft.to[0] ?? draft.id}
+                        size={32}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">
+                            {recipientsLabel(draft)}
+                          </span>
+                          <span className="shrink-0 text-body-2-regular text-text-tertiary">
+                            {formatDate(draft.updatedAt)}
+                          </span>
+                        </span>
+                        <span className="block truncate text-body-medium text-text-primary">
+                          {draft.subject.trim() || "(no subject)"}
+                        </span>
+                        {previewOf(draft) && (
+                          <span className="block truncate text-body-2-regular text-text-tertiary">
+                            {previewOf(draft)}
+                          </span>
+                        )}
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void removeDraft(draft)}
-                      disabled={deletingId === draft.id}
-                      aria-label={`Delete draft ${draft.subject || "(no subject)"}`}
-                      title="Delete draft"
-                      className="flex size-9 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-background-secondary-hover hover:text-status-rose-text disabled:opacity-50 sm:size-8"
-                    >
-                      <RiDeleteBinLine className="size-4" aria-hidden />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+                    <div className="flex shrink-0 items-center gap-0.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingDraft(draft)}
+                        aria-label={`Edit draft ${draft.subject || "(no subject)"}`}
+                        title="Edit draft"
+                        className="flex size-9 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-background-secondary-hover hover:text-foreground-icon-primary sm:size-8"
+                      >
+                        <RiEditLine className="size-4" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeDraft(draft)}
+                        disabled={deletingId === draft.id}
+                        aria-label={`Delete draft ${draft.subject || "(no subject)"}`}
+                        title="Delete draft"
+                        className="flex size-9 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-background-secondary-hover hover:text-status-rose-text disabled:opacity-50 sm:size-8"
+                      >
+                        <RiDeleteBinLine className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </PullToRefresh>
       </section>
 
       {editingDraft && editingMailbox && (
@@ -303,6 +305,13 @@ export function DraftsPage() {
           replyToThreadId={editingDraft.threadId ?? undefined}
           onClose={() => setEditingDraft(null)}
           onSent={() => setEditingDraft(null)}
+        />
+      )}
+      {composing && activeMailbox && (
+        <Composer
+          mailbox={activeMailbox}
+          onClose={() => setComposing(false)}
+          onSent={() => setComposing(false)}
         />
       )}
     </AppShell>

@@ -30,7 +30,7 @@ import { useAiStatus } from "../context/AiStatusContext";
 import { useSettings } from "../context/SettingsModal";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { Button, Input, Select } from "./ui";
+import { Button, Input, Select, Avatar } from "./ui";
 import { RichTextEditor } from "./RichTextEditor";
 import { cn } from "../lib/utils";
 
@@ -122,10 +122,7 @@ function bodyHasContent(html: string): boolean {
   return hasMeaningfulHtml(parseHtmlBody(stripSignatureBlock(html)));
 }
 
-function setSignatureBlock(
-  html: string,
-  signatureHtml: string | null,
-): string {
+function setSignatureBlock(html: string, signatureHtml: string | null): string {
   const body = parseHtmlBody(html);
   const existing = body.querySelector("[data-signature-block]");
   const wrapped =
@@ -144,6 +141,10 @@ function setSignatureBlock(
   return `${body.innerHTML}${wrapped}`;
 }
 
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 function RecipientField({
   value,
   onChange,
@@ -156,7 +157,19 @@ function RecipientField({
   contacts: Contact[];
 }) {
   const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<string[]>(() => parseList(value));
+  const [query, setQuery] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Re-parse committed items when the external value changes (e.g. loading a draft)
+  useEffect(() => {
+    const next = parseList(value);
+    if (JSON.stringify(next) !== JSON.stringify(items)) {
+      setItems(next);
+    }
+    setQuery("");
+  }, [value, items]);
 
   useEffect(() => {
     if (!open) return;
@@ -169,9 +182,8 @@ function RecipientField({
 
   const suggestions = useMemo(() => {
     if (contacts.length === 0) return [];
-    const trimmed = value.trimEnd();
-    const last = trimmed.split(/[,;]/).pop()?.trim().toLowerCase() ?? "";
-    const already = new Set(parseList(value).map((e) => e.toLowerCase()));
+    const last = query.trim().toLowerCase();
+    const already = new Set(items.map((e) => e.toLowerCase()));
     const pool = contacts.filter(
       (c) =>
         !already.has(c.email.toLowerCase()) ||
@@ -186,40 +198,110 @@ function RecipientField({
         )
       : pool.slice(0, 6);
     return matched.slice(0, 6);
-  }, [contacts, value]);
+  }, [contacts, items, query]);
+
+  function commitQuery() {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const next = [...items, trimmed];
+    setItems(next);
+    setQuery("");
+    setOpen(false);
+    onChange(next.join(", "));
+  }
+
+  function removeItem(index: number) {
+    const next = items.filter((_, i) => i !== index);
+    setItems(next);
+    onChange(next.join(", "));
+  }
 
   function pick(contact: Contact) {
-    const parts = value
-      .split(/[,;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const last = parts[parts.length - 1] ?? "";
-    const isCompleteEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(last);
-    if (last.toLowerCase() !== contact.email.toLowerCase()) {
-      if (isCompleteEmail) {
-        parts.push(contact.email);
-      } else {
-        parts.pop();
-        parts.push(contact.email);
-      }
+    if (items.includes(contact.email)) {
+      setQuery("");
+      setOpen(false);
+      return;
     }
-    onChange(`${parts.join(", ")}, `);
+    const next = [...items, contact.email];
+    setItems(next);
+    setQuery("");
     setOpen(false);
+    onChange(next.join(", "));
   }
 
   return (
     <div ref={wrapRef} className="relative min-w-0 flex-1">
-      <Input
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        placeholder={placeholder}
-        className="h-10 w-full sm:h-9"
-        autoComplete="off"
-      />
+      <div
+        className={cn(
+          "flex items-center flex-nowrap overflow-x-auto gap-0.5 min-h-[44px] sm:h-auto rounded-lg border border-border-button-default bg-background-primary-default p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          items.length === 0 || query.length > 0
+            ? "focus-within:ring-2 focus-within:ring-border-focus-ring"
+            : "",
+        )}
+      >
+        {items.map((item, i) => {
+          const contact = contacts.find(
+            (c) => c.email.toLowerCase() === item.toLowerCase(),
+          );
+          return (
+            <span
+              key={item + i}
+              className="h-max flex shrink-0 min-w-0 items-center gap-1.5 rounded-full bg-background-secondary-default px-1.5 py-1.5"
+            >
+              <Avatar
+                name={contact?.name ?? item}
+                seed={contact?.email ?? item}
+                size={20}
+              />
+              <span className="min-w-0 truncate text-body-2-medium text-xs! text-text-primary">
+                {contact?.name ?? item}
+              </span>
+              <button
+                type="button"
+                onClick={() => removeItem(i)}
+                aria-label={`Remove ${item}`}
+                className="flex size-5 shrink-0 items-center justify-center rounded-full text-foreground-icon-tertiary hover:bg-background-secondary-hover hover:text-text-destructive"
+              >
+                <RiCloseLine className="size-3" aria-hidden />
+              </button>
+            </span>
+          );
+        })}
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={(e) => {
+            const val = e.target.value;
+            const lastChar = val.slice(-1);
+            const beforeTrigger = val.slice(0, -1).trim();
+            // Commit on comma or space when what precedes it is a valid email
+            if (
+              (lastChar === "," || lastChar === " ") &&
+              isValidEmail(beforeTrigger)
+            ) {
+              commitQuery();
+              setQuery("");
+              return;
+            }
+            setQuery(val);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitQuery();
+            }
+            if (e.key === "Backspace" && !query.trim() && items.length > 0) {
+              e.preventDefault();
+              removeItem(items.length - 1);
+            }
+          }}
+          placeholder={items.length === 0 ? placeholder : undefined}
+          className="flex-1 min-w-auto bg-transparent border-0 px-2 text-body-medium text-text-primary outline-none sm:h-[34px]"
+          autoComplete="off"
+        />
+      </div>
       {open && suggestions.length > 0 && (
         <ul
           role="listbox"
@@ -260,6 +342,7 @@ export function Composer({
   onSent,
   presetTo,
   presetSubject,
+  presetHtml,
   replyToThreadId,
   draft,
 }: {
@@ -268,6 +351,7 @@ export function Composer({
   onSent: () => void;
   presetTo?: string[];
   presetSubject?: string;
+  presetHtml?: string;
   replyToThreadId?: string;
   draft?: Draft | null;
 }) {
@@ -288,7 +372,7 @@ export function Composer({
   const [subject, setSubject] = useState(
     draft ? draft.subject : (presetSubject ?? ""),
   );
-  const [html, setHtml] = useState(draft?.html ?? "");
+  const [html, setHtml] = useState(draft?.html ?? presetHtml ?? "");
   const [text, setText] = useState(draft?.text ?? "");
   const [sending, setSending] = useState(false);
 
@@ -763,7 +847,12 @@ export function Composer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-neutral-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-neutral-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"

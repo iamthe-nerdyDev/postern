@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   RiArchiveLine,
   RiInboxUnarchiveLine,
-  RiSendPlaneLine,
   RiStarFill,
   RiStarLine,
   RiPriceTag3Line,
@@ -16,6 +15,9 @@ import {
   RiAttachmentLine,
   RiDownloadLine,
   RiDeleteBin6Line,
+  RiReplyLine,
+  RiReplyAllLine,
+  RiShareForwardLine,
 } from "@remixicon/react";
 import {
   api,
@@ -44,6 +46,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { LABEL_COLORS, labelColor } from "../lib/labels";
 import { cx } from "@/utils/cx";
+import { useMediaQuery } from "../lib/useMediaQuery";
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString([], {
@@ -83,6 +86,8 @@ export function ThreadView({
   const { status: aiStatus } = useAiStatus();
   const { user } = useAuth();
   const toast = useToast();
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const isTablet = useMediaQuery("(min-width: 768px)");
 
   const threadQuery = useQuery({
     queryKey: queryKeys.thread(threadId),
@@ -110,7 +115,9 @@ export function ThreadView({
     threadQuery.isPending || (Boolean(thread) && messagesQuery.isPending);
   const notFound = threadQuery.isError;
 
-  const [replying, setReplying] = useState(false);
+  const [composeMode, setComposeMode] = useState<
+    "reply" | "reply-all" | "forward" | null
+  >(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const [labelOpen, setLabelOpen] = useState(false);
@@ -400,7 +407,12 @@ export function ThreadView({
   const isTrashed = Boolean(thread.isTrashed);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className={cx(
+        "flex flex-col gap-3 pb-4 relative",
+        (isDesktop || isTablet) && "min-h-0",
+      )}
+    >
       {embedded && onClose && (
         <div className="flex justify-end">
           <button
@@ -531,7 +543,7 @@ export function ThreadView({
                 <div
                   role="dialog"
                   aria-label="Apply labels"
-                  className="absolute start-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-lg:fixed max-lg:inset-x-4 max-lg:top-20 max-lg:z-50 max-lg:mt-0 max-lg:w-auto max-lg:max-h-[70dvh] max-lg:overflow-y-auto"
+                  className="absolute start-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-md:fixed max-md:inset-x-4 max-md:top-20 max-md:z-50 max-md:mt-0 max-md:w-auto max-md:max-h-[70dvh] max-md:overflow-y-auto"
                 >
                   <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium text-text-tertiary">
                     Put this email under
@@ -547,7 +559,7 @@ export function ThreadView({
                               role="menuitemcheckbox"
                               aria-checked={checked}
                               onClick={() => toggleLabel(l.id)}
-                              className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover sm:min-h-0"
+                              className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover sm:min-h-0"
                             >
                               <span
                                 className={cx(
@@ -699,7 +711,7 @@ export function ThreadView({
                 <div
                   role="menu"
                   aria-label="More thread actions"
-                  className="absolute end-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-lg:fixed max-lg:inset-x-4 max-lg:top-20 max-lg:z-50 max-lg:mt-0 max-lg:w-auto max-lg:max-w-none max-lg:max-h-[70dvh] max-lg:overflow-y-auto"
+                  className="absolute end-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border-button-default bg-background-primary-default p-2 shadow-lg max-md:fixed max-md:inset-x-4 max-md:top-20 max-md:z-50 max-md:mt-0 max-md:w-auto max-md:max-w-none max-md:max-h-[70dvh] max-md:overflow-y-auto"
                 >
                   <p className="px-1.5 pb-1.5 pt-1 text-caption-1-medium text-text-tertiary">
                     Category
@@ -709,7 +721,7 @@ export function ThreadView({
                     value={thread.categorySource ? category : "__auto"}
                     onChange={(e) => setCategory(e.target.value)}
                     disabled={busyAction === "category"}
-                    className="h-10 w-full"
+                    className="h-9 w-full"
                   >
                     <option value="__auto">Auto</option>
                     <option value="primary">Primary</option>
@@ -719,7 +731,7 @@ export function ThreadView({
                     <option value="spam">Spam</option>
                   </Select>
 
-                  <div className="flex flex-col border-t border-separator-border pt-2">
+                  <div className="flex flex-col border-t border-separator-border pt-1.25">
                     <button
                       type="button"
                       role="menuitem"
@@ -728,7 +740,7 @@ export function ThreadView({
                         classifyWithAi();
                       }}
                       disabled={busyAction === "classify"}
-                      className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover disabled:opacity-50"
+                      className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover disabled:opacity-50"
                     >
                       <RiSparklingLine
                         className={cx(
@@ -750,7 +762,7 @@ export function ThreadView({
                           saveSenderAsContact();
                         }}
                         disabled={busyAction === "contact"}
-                        className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover disabled:opacity-50"
+                        className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-text-primary hover:bg-background-secondary-hover disabled:opacity-50"
                       >
                         <RiUserAddLine className="size-4" aria-hidden />
                         Add sender to contacts
@@ -764,7 +776,7 @@ export function ThreadView({
                         void moveToTrash();
                       }}
                       disabled={busyAction === "trash"}
-                      className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-status-rose-text hover:bg-background-secondary-hover disabled:opacity-50"
+                      className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-body-medium text-status-rose-text hover:bg-background-secondary-hover disabled:opacity-50"
                     >
                       <RiDeleteBin6Line className="size-4" aria-hidden />
                       Move to trash
@@ -861,31 +873,63 @@ export function ThreadView({
         </article>
       ))}
 
-      {!isTrashed && (
-        <div className="pt-1">
+      {!isTrashed && mailbox && thread && (
+        <div
+          className={cx(
+            "flex gap-2 absolute -bottom-px left-1/2 -translate-x-1/2 z-40",
+          )}
+        >
           <Button
-            leadingIcon={RiSendPlaneLine}
-            onClick={() => setReplying(true)}
+            size="small"
+            leadingIcon={RiReplyLine}
+            onClick={() => setComposeMode("reply")}
             disabled={!mailbox}
-            className="w-full sm:w-auto"
-          >
-            Reply
-          </Button>
+            className="size-10 rounded-full"
+            title="Reply"
+          />
+          <Button
+            size="small"
+            leadingIcon={RiReplyAllLine}
+            onClick={() => setComposeMode("reply-all")}
+            disabled={!mailbox}
+            className="size-10 rounded-full"
+            title="Reply all"
+          />
+          <Button
+            size="small"
+            leadingIcon={RiShareForwardLine}
+            onClick={() => setComposeMode("forward")}
+            disabled={!mailbox}
+            className="size-10 rounded-full"
+            title="Forward"
+          />
         </div>
       )}
 
-      {replying && mailbox && thread && (
+      {composeMode && mailbox && thread && (
         <Composer
           mailbox={mailbox}
-          presetTo={buildReplyTo(lastMessage, mailbox)}
-          presetSubject={
-            thread.subject.startsWith("Re:")
-              ? thread.subject
-              : `Re: ${thread.subject}`
+          presetTo={
+            composeMode === "forward"
+              ? []
+              : buildReplyTo(lastMessage, mailbox, composeMode === "reply-all")
           }
-          replyToThreadId={thread.id}
-          onClose={() => setReplying(false)}
-          onSent={() => setReplying(false)}
+          presetSubject={
+            composeMode === "forward"
+              ? `Fwd: ${thread.subject || ""}`
+              : thread.subject.startsWith("Re:") ||
+                  thread.subject.startsWith("Fwd:")
+                ? thread.subject
+                : `Re: ${thread.subject}`
+          }
+          presetHtml={
+            composeMode === "forward"
+              ? buildForwardHtml(lastMessage)
+              : undefined
+          }
+          replyToThreadId={composeMode === "forward" ? undefined : thread.id}
+          onClose={() => setComposeMode(null)}
+          onSent={() => setComposeMode(null)}
         />
       )}
     </div>
@@ -895,15 +939,54 @@ export function ThreadView({
 function buildReplyTo(
   message: Message | undefined,
   mailbox: { address: string },
+  replyAll = false,
 ): string[] {
   if (!message) return [];
   const self = mailbox.address.toLowerCase();
-  const addresses = [
-    message.from.address,
-    ...message.to.map((a) => a.address),
-    ...message.cc.map((a) => a.address),
-  ];
+  const addresses: string[] = [];
+  if (replyAll) {
+    addresses.push(message.from.address);
+    addresses.push(...message.to.map((a) => a.address));
+    addresses.push(...message.cc.map((a) => a.address));
+  } else {
+    addresses.push(message.from.address);
+  }
   return [...new Set(addresses.map((a) => a.toLowerCase()))].filter(
     (a) => a !== self,
   );
+}
+
+function buildForwardHtml(message: Message | undefined): string {
+  if (!message) return "";
+  const fromName = message.from.name ?? "";
+  const from = fromName
+    ? `${fromName} &lt;${message.from.address}&gt;`
+    : `&lt;${message.from.address}&gt;`;
+  const to = message.to.map((a) => `&lt;${a.address}&gt;`).join(", ");
+  const cc =
+    message.cc.length > 0
+      ? `cc: ${message.cc.map((a) => `&lt;${a.address}&gt;`).join(", ")}<br>`
+      : "";
+  const date = new Date(message.occurredAt).toLocaleString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const body = message.html ?? message.text ?? "";
+  return `
+    <div style="font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#1f2937">
+      <div style="white-space:pre-wrap">
+        ---------- Forwarded message ----------
+        From: ${from}
+        Date: ${date}
+        Subject: ${message.subject}
+        To: ${to}
+        ${cc}
+        ${body}
+      </div>
+    </div>
+  `;
 }

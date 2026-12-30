@@ -7,9 +7,11 @@ import { Sidebar } from "../components/Sidebar";
 import { TopBar } from "../components/TopBar";
 import { PullToRefresh } from "../components/PullToRefresh";
 import { ThreadView } from "../components/ThreadView";
+import { Composer } from "../components/Composer";
 import { useSettings } from "../context/SettingsModal";
 import { useSidebar } from "../context/SidebarContext";
 import { useMediaQuery } from "../lib/useMediaQuery";
+import type { Mailbox } from "../lib/api";
 
 export function ThreadPage() {
   const { threadId } = useParams<{ threadId: string }>();
@@ -30,6 +32,15 @@ export function ThreadPage() {
   const fromStarred = fromParam === "starred";
   const fromSent = fromParam === "sent";
 
+  const [composing, setComposing] = useState(false);
+
+  const mailboxesQuery = useQuery({
+    queryKey: queryKeys.mailboxes,
+    queryFn: async () => (await api.mailboxes()).mailboxes,
+    staleTime: 5 * 60_000,
+  });
+  const mailboxes: Mailbox[] = mailboxesQuery.data ?? [];
+
   useEffect(() => {
     function onTourSidebar(e: Event) {
       const detail = (e as CustomEvent<{ open?: boolean }>).detail;
@@ -46,6 +57,8 @@ export function ThreadPage() {
     enabled: Boolean(threadId),
     staleTime: 30_000,
   });
+
+  const activeMailbox = mailboxes.find((m) => m.id === thread?.mailboxId) ?? null;
 
   function goBack() {
     const params = new URLSearchParams(location.search);
@@ -70,6 +83,7 @@ export function ThreadPage() {
       activeMailboxId={thread?.mailboxId}
       onOpenSettings={openSettings}
       onCollapse={() => setSidebarCollapsed(true)}
+      onCompose={() => setComposing(true)}
     />
   );
   const mobileSidebar = (
@@ -77,6 +91,7 @@ export function ThreadPage() {
       activeMailboxId={thread?.mailboxId}
       onOpenSettings={openSettings}
       onClose={() => setMobileNav(false)}
+      onCompose={() => setComposing(true)}
     />
   );
 
@@ -132,6 +147,13 @@ export function ThreadPage() {
           </div>
         </PullToRefresh>
       </div>
+      {composing && activeMailbox && (
+        <Composer
+          mailbox={activeMailbox}
+          onClose={() => setComposing(false)}
+          onSent={() => setComposing(false)}
+        />
+      )}
     </div>
   );
 }

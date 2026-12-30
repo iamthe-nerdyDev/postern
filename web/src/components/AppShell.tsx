@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { RiPencilLine } from "@remixicon/react";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { useSettings } from "../context/SettingsModal";
@@ -11,6 +12,7 @@ export function AppShell({
   subtitle,
   actions,
   activeMailboxId,
+  onCompose,
   fill = false,
   children,
 }: {
@@ -18,6 +20,7 @@ export function AppShell({
   subtitle?: string;
   actions?: ReactNode;
   activeMailboxId?: string;
+  onCompose?: () => void;
   fill?: boolean;
   children: ReactNode;
 }) {
@@ -36,7 +39,8 @@ export function AppShell({
       setMobileNav(Boolean(detail?.open));
     }
     window.addEventListener("postern:tour-sidebar", onTourSidebar);
-    return () => window.removeEventListener("postern:tour-sidebar", onTourSidebar);
+    return () =>
+      window.removeEventListener("postern:tour-sidebar", onTourSidebar);
   }, []);
 
   const desktopSidebar = (
@@ -44,6 +48,7 @@ export function AppShell({
       activeMailboxId={activeMailboxId}
       onOpenSettings={(section) => openSettings(section)}
       onCollapse={() => setSidebarCollapsed(true)}
+      onCompose={onCompose}
     />
   );
   const mobileSidebar = (
@@ -54,6 +59,7 @@ export function AppShell({
         openSettings(section);
       }}
       onClose={() => setMobileNav(false)}
+      onCompose={onCompose}
     />
   );
 
@@ -64,7 +70,7 @@ export function AppShell({
         inert={sidebarCollapsed || undefined}
         className={cx(
           "hidden h-full shrink-0 overflow-hidden border-separator-border transition-[width] duration-300 ease-out lg:block",
-          sidebarCollapsed ? "w-0 border-e-0" : "w-[260px] border-e"
+          sidebarCollapsed ? "w-0 border-e-0" : "w-[260px] border-e",
         )}
       >
         <div className="h-full w-[260px]">{desktopSidebar}</div>
@@ -75,14 +81,14 @@ export function AppShell({
         inert={!mobileNav || undefined}
         className={cx(
           "fixed inset-0 z-40 lg:hidden",
-          !mobileNav && "pointer-events-none"
+          !mobileNav && "pointer-events-none",
         )}
       >
         <button
           tabIndex={mobileNav ? 0 : -1}
           className={cx(
             "absolute inset-0 bg-neutral-950/30 transition-opacity duration-300",
-            mobileNav ? "opacity-100" : "opacity-0"
+            mobileNav ? "opacity-100" : "opacity-0",
           )}
           aria-label={mobileNav ? "Close menu" : undefined}
           onClick={() => setMobileNav(false)}
@@ -92,7 +98,7 @@ export function AppShell({
             "absolute inset-y-0 start-0 w-[280px] border-e border-separator-border bg-background-secondary-default transition-transform duration-300 ease-out",
             mobileNav
               ? "translate-x-0"
-              : "-translate-x-full rtl:translate-x-full"
+              : "-translate-x-full rtl:translate-x-full",
           )}
         >
           {mobileSidebar}
@@ -112,13 +118,22 @@ export function AppShell({
         />
         <div
           className={cx(
-            "min-h-0 flex-1",
-            fill
-              ? "flex flex-col overflow-hidden"
-              : "overflow-y-auto"
+            "min-h-0 flex-1 relative",
+            fill ? "flex flex-col overflow-hidden" : "overflow-y-auto",
           )}
         >
           {children}
+          {onCompose && !isDesktopNav && (
+            <button
+              type="button"
+              onClick={onCompose}
+              aria-label="Compose"
+              className="fixed px-3.25 text-sm font-display gap-1.5 font-medium h-10 bottom-6 end-6 z-20 flex items-center justify-center rounded-full border border-border-button-default bg-background-primary-default shadow-xl text-text-primary hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+            >
+              <RiPencilLine className="size-4" aria-hidden />
+              Compose
+            </button>
+          )}
         </div>
       </div>
     </div>

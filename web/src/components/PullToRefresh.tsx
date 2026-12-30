@@ -120,7 +120,7 @@ export function PullToRefresh({
   return (
     <div
       className={cx(
-        "relative flex min-h-0 flex-1 flex-col overflow-hidden",
+        "relative h-full flex min-h-0 flex-1 flex-col",
         className,
       )}
     >

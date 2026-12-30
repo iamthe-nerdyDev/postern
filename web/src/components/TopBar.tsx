@@ -15,7 +15,7 @@ export function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="flex size-10 items-center justify-center rounded-lg text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-foreground-icon-primary sm:size-9"
+      className="flex size-10 items-center justify-center rounded-full text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-foreground-icon-primary sm:size-9"
     >
       {dark ? (
         <RiSunLine className="size-5" aria-hidden />

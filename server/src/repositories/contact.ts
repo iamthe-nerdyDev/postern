@@ -85,7 +85,7 @@ export class ContactRepository extends BaseRepository<ContactDocument> {
 
   async removeMany(ids: string[]): Promise<number> {
     const result = await this.collection.deleteMany({
-      _id: { $in: ids.map((id) => new ObjectId(id)) },
+      _id: { $in: ids.map(docId) as unknown as ObjectId[] },
     });
 
     return result.deletedCount;

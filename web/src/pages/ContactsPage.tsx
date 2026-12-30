@@ -21,10 +21,12 @@ import {
   RiArrowDownLine,
   RiArrowUpDownLine,
 } from "@remixicon/react";
-import { api, ApiError, type Contact } from "../lib/api";
+import { api, ApiError, type Contact, type Mailbox } from "../lib/api";
 import { useToast } from "../context/ToastContext";
 import { queryKeys } from "../lib/query";
 import { AppShell } from "../components/AppShell";
+import { Composer } from "../components/Composer";
+import { PullToRefresh } from "../components/PullToRefresh";
 import {
   BulkActionBar,
   BulkActionButton,
@@ -40,6 +42,7 @@ import {
   Switch,
   Textarea,
 } from "../components/ui";
+import { resolveActiveMailbox } from "../lib/mailbox";
 import { cx } from "@/utils/cx";
 
 interface ContactForm {
@@ -144,6 +147,15 @@ export function ContactsPage() {
     setSelectedIds(new Set());
   }, [debouncedQuery]);
 
+  useEffect(() => {
+    if (!editing) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setEditing(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [editing]);
+
   const contactsQuery = useQuery({
     queryKey: queryKeys.contacts(debouncedQuery),
     queryFn: async () =>
@@ -153,6 +165,19 @@ export function ContactsPage() {
   });
   const contacts = contactsQuery.data ?? [];
   const loading = contactsQuery.isPending;
+
+  const mailboxesQuery = useQuery({
+    queryKey: queryKeys.mailboxes,
+    queryFn: async () => (await api.mailboxes()).mailboxes,
+    staleTime: 5 * 60_000,
+  });
+  const mailboxes: Mailbox[] = mailboxesQuery.data ?? [];
+  const activeMailbox = resolveActiveMailbox(
+    mailboxes,
+    new URLSearchParams(window.location.search).get("mailbox"),
+  );
+
+  const [composing, setComposing] = useState(false);
 
   const selectedContacts = useMemo(
     () => contacts.filter((c) => selectedIds.has(c.id)),
@@ -571,6 +596,7 @@ export function ContactsPage() {
         </Button>
       }
       fill
+      onCompose={() => setComposing(true)}
     >
       <section className="flex min-h-0 flex-1 flex-col bg-background-primary-default">
         <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
@@ -582,7 +608,7 @@ export function ContactsPage() {
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, email or company"
+              placeholder="Search"
               aria-label="Search contacts"
               className="ps-8"
             />
@@ -642,117 +668,115 @@ export function ContactsPage() {
             </button>
           </BulkActionBar>
         )}
-
-        {loading ? (
-          <div className="flex flex-col gap-4 px-4 py-4 sm:px-6">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4">
-                <Skeleton className="size-7 rounded-full" />
-                <Skeleton className="h-3 w-40" />
-                <Skeleton className="h-3 w-52" />
-                <Skeleton className="hidden h-3 w-32 sm:block" />
-                <Skeleton className="ms-auto h-7 w-16 rounded-lg" />
-              </div>
-            ))}
-          </div>
-        ) : contacts.length === 0 ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-            <Empty
-              illustration="contacts"
-              title={query ? "No matching contacts" : "No contacts yet"}
-              action={
-                query ? undefined : (
-                  <Button leadingIcon={RiAddLine} onClick={openNew}>
-                    Add your first contact
-                  </Button>
-                )
-              }
-            >
-              {query
-                ? "Try a different search."
-                : "Save the people and teams you email often."}
-            </Empty>
-          </div>
-        ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full min-w-[1040px] table-fixed border-separate border-spacing-0 text-body-2-medium">
-              <colgroup>
-                {table.getFlatHeaders().map((header) => (
-                  <col
-                    key={header.id}
-                    style={
-                      header.column.id === "notes"
-                        ? undefined
-                        : { width: header.getSize() }
-                    }
-                  />
-                ))}
-              </colgroup>
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        scope="col"
-                        aria-sort={
-                          header.column.getIsSorted() === "asc"
-                            ? "ascending"
-                            : header.column.getIsSorted() === "desc"
-                              ? "descending"
-                              : undefined
-                        }
-                        className={cx(
-                          "sticky top-0 z-10 border-b border-separator-border bg-background-secondary-default/95 px-4 py-2.5 text-start text-caption-1-medium font-medium uppercase tracking-[0.06em] text-text-tertiary backdrop-blur",
-                          header.column.id === "select" && "w-11 ps-4 pe-0",
-                          header.column.id === "favorite" && "pe-0",
-                          header.column.id === "actions" && "text-end",
-                        )}
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext(),
-                            )}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map((row) => {
-                  const checked = selectedIds.has(row.original.id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className={cx(
-                        "group transition-colors hover:bg-background-secondary-hover/60",
-                        checked && "bg-background-secondary-default",
-                      )}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <td
-                          key={cell.id}
+        <PullToRefresh
+          disabled={!activeMailbox}
+          onRefresh={async () => {
+            await refreshContacts();
+            await queryClient.invalidateQueries({
+              queryKey: queryKeys.mailboxes,
+            });
+          }}
+        >
+          {loading ? (
+            <div className="flex flex-col gap-4 px-4 py-4 sm:px-6">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-4">
+                  <Skeleton className="size-7 rounded-full" />
+                  <Skeleton className="h-3 w-40" />
+                  <Skeleton className="h-3 w-52" />
+                  <Skeleton className="hidden h-3 w-32 sm:block" />
+                  <Skeleton className="ms-auto h-7 w-16 rounded-lg" />
+                </div>
+              ))}
+            </div>
+          ) : contacts.length === 0 ? (
+            <div className="flex min-h-0 h-full items-center justify-center overflow-y-auto">
+              <Empty
+                illustration="contacts"
+                title={query ? "No matching contacts" : "No contacts yet"}
+              />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="w-full min-w-[1040px] table-fixed border-separate border-spacing-0 text-body-2-medium">
+                <colgroup>
+                  {table.getFlatHeaders().map((header) => (
+                    <col
+                      key={header.id}
+                      style={
+                        header.column.id === "notes"
+                          ? undefined
+                          : { width: header.getSize() }
+                      }
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          scope="col"
+                          aria-sort={
+                            header.column.getIsSorted() === "asc"
+                              ? "ascending"
+                              : header.column.getIsSorted() === "desc"
+                                ? "descending"
+                                : undefined
+                          }
                           className={cx(
-                            "border-b border-separator-border px-4 py-3 align-middle group-last:border-b-0",
-                            cell.column.id === "select" && "w-11 ps-4 pe-0",
-                            cell.column.id === "favorite" && "pe-0",
+                            "sticky top-0 z-10 border-b border-separator-border bg-background-secondary-default/95 px-4 py-2.5 text-start text-caption-1-medium font-medium uppercase tracking-[0.06em] text-text-tertiary backdrop-blur",
+                            header.column.id === "select" && "w-11 ps-4 pe-0",
+                            header.column.id === "favorite" && "pe-0",
+                            header.column.id === "actions" && "text-end",
                           )}
                         >
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </td>
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(
+                                header.column.columnDef.header,
+                                header.getContext(),
+                              )}
+                        </th>
                       ))}
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getRowModel().rows.map((row) => {
+                    const checked = selectedIds.has(row.original.id);
+                    return (
+                      <tr
+                        key={row.id}
+                        className={cx(
+                          "group transition-colors hover:bg-background-secondary-hover/60",
+                          checked && "bg-background-secondary-default",
+                        )}
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <td
+                            key={cell.id}
+                            className={cx(
+                              "border-b border-separator-border px-4 py-3 align-middle group-last:border-b-0",
+                              cell.column.id === "select" && "w-11 ps-4 pe-0",
+                              cell.column.id === "favorite" && "pe-0",
+                            )}
+                          >
+                            {flexRender(
+                              cell.column.columnDef.cell,
+                              cell.getContext(),
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </PullToRefresh>
       </section>
 
       {editing && (
@@ -843,6 +867,13 @@ export function ContactsPage() {
             </footer>
           </div>
         </div>
+      )}
+      {composing && activeMailbox && (
+        <Composer
+          mailbox={activeMailbox}
+          onClose={() => setComposing(false)}
+          onSent={() => setComposing(false)}
+        />
       )}
     </AppShell>
   );
