@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -151,17 +152,20 @@ function SectionLabel({
   children,
   action,
   className,
+  dataTour,
   open,
   onToggle,
 }: {
   children: React.ReactNode;
   className?: string;
   action?: React.ReactNode;
+  dataTour?: string;
   open?: boolean;
   onToggle?: () => void;
 }) {
   return (
     <div
+      data-tour={dataTour}
       className={cn(
         "flex items-center justify-between gap-1 px-2 pb-1 pt-3",
         className,
@@ -336,6 +340,22 @@ export function Sidebar({
     return () => document.removeEventListener("keydown", onKey);
   }, [signOutOpen]);
 
+  useEffect(() => {
+    function onTourSection(e: Event) {
+      const detail = (e as CustomEvent<{ section?: SidebarSection; open?: boolean }>)
+        .detail;
+      const section = detail?.section;
+      if (!section) return;
+      const open = detail.open ?? true;
+      setOpenSections((prev) =>
+        prev[section] === open ? prev : { ...prev, [section]: open },
+      );
+    }
+    window.addEventListener("postern:tour-section", onTourSection);
+    return () =>
+      window.removeEventListener("postern:tour-section", onTourSection);
+  }, []);
+
   return (
     <>
       <aside className="flex h-full w-full flex-col bg-background-secondary-default">
@@ -417,6 +437,7 @@ export function Sidebar({
                 type="button"
                 onClick={onCompose}
                 leadingIcon={RiPencilLine}
+                data-tour="compose-button"
                 className="w-full items-center gap-1 rounded-lg px-2 text-start text-body-medium h-9 my-2 hidden lg:flex"
               >
                 Compose
@@ -613,6 +634,7 @@ export function Sidebar({
             )}
 
             <SectionLabel
+              dataTour="sidebar-account"
               open={openSections.account}
               onToggle={() => toggleSection("account")}
             >
@@ -690,7 +712,7 @@ export function Sidebar({
           </div>
         </div>
       </aside>
-      {signOutOpen && (
+      {signOutOpen && createPortal(
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-sm"
           onClick={(e) => {
@@ -723,7 +745,8 @@ export function Sidebar({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

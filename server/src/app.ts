@@ -97,8 +97,6 @@ export function createApp(
     app.use("/offline.html", serveStatic({ root: webDist }));
     app.use("/manifest.webmanifest", serveStatic({ root: webDist }));
     app.use("/favicon.svg", serveStatic({ root: webDist }));
-    app.use("/icon-192.svg", serveStatic({ root: webDist }));
-    app.use("/icon-512.svg", serveStatic({ root: webDist }));
     app.use("/icon-192.png", serveStatic({ root: webDist }));
     app.use("/icon-512.png", serveStatic({ root: webDist }));
     app.use("/apple-touch-icon.png", serveStatic({ root: webDist }));

@@ -1040,11 +1040,12 @@ export function MailPage() {
           onSent={() => setComposing(false)}
         />
       )}
-      {!isDesktop && (
+      {!isDesktopNav && (
         <button
           type="button"
           onClick={() => setComposing(true)}
           aria-label="Compose"
+          data-tour="compose-button"
           className="fixed px-3.25 text-sm font-display gap-1.5 font-medium h-10 bottom-6 end-6 z-20 flex items-center justify-center rounded-full border border-border-button-default bg-background-primary-default shadow-xl text-text-primary hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
         >
           <RiPencilLine className="size-4" aria-hidden />

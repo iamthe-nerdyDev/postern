@@ -32,10 +32,72 @@
         } catch (e) {}
       })();
     </script>
+    <style>
+      /* Splash screen: shared by the pre-hydration markup below and SplashScreen.tsx. */
+      .splash-screen {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: var(--color-background-full, #ffffff);
+        color: var(--color-text-primary, #0a0a0a);
+      }
+
+      .dark .splash-screen {
+        background-color: var(--color-background-full, #121212);
+        color: var(--color-text-primary, #fafafa);
+      }
+
+      .splash-mark {
+        display: block;
+        width: 8rem;
+        height: 8rem;
+        animation: splash-pulse 3s ease-in-out infinite;
+        will-change: transform, opacity;
+      }
+
+      @keyframes splash-pulse {
+        0%,
+        100% {
+          opacity: 0.6;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.12);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .splash-mark {
+          animation: none;
+          opacity: 1;
+          transform: none;
+        }
+      }
+    </style>
     <title>Postern</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash-screen">
+        <svg
+          class="splash-mark"
+          viewBox="0 0 48 48"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M24 4 L44 24 L24 44 L4 24 Z" />
+          <path d="M7 21 L24 31 L41 21" />
+          <path d="M19 36 v-3 a5 5 0 0 1 10 0 v3" />
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

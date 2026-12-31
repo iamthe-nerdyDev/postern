@@ -8,16 +8,8 @@ import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { ScheduledPage } from "./pages/ScheduledPage";
 import { DraftsPage } from "./pages/DraftsPage";
-import { Spinner } from "./components/Spinner";
+import { SplashScreen } from "./components/SplashScreen";
 import { UnreadSync } from "./components/UnreadSync";
-
-function FullScreenLoader() {
-  return (
-    <div className="flex h-full items-center justify-center bg-background-full">
-      <Spinner />
-    </div>
-  );
-}
 
 function MailRoute() {
   const { threadId } = useParams<{ threadId?: string }>();
@@ -29,7 +21,7 @@ function MailRoute() {
 export function App() {
   const { user, loading } = useAuth();
 
-  if (loading) return <FullScreenLoader />;
+  if (loading) return <SplashScreen />;
 
   return (
     <>

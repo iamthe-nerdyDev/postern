@@ -8,9 +8,22 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { RiArrowLeftLine, RiArrowRightLine, RiCloseLine, RiCompass3Line } from "@remixicon/react";
+import {
+  Joyride,
+  type ArrowRenderProps,
+  type EventData,
+  type Step,
+} from "react-joyride";
+import {
+  RiArrowLeftLine,
+  RiArrowRightLine,
+  RiCheckLine,
+  RiSkipForwardLine,
+} from "@remixicon/react";
 import { useAuth } from "./AuthContext";
-import { Button } from "../components/ui";
+import { useSidebar } from "./SidebarContext";
+import { TourConfetti } from "../components/TourConfetti";
+import { cx } from "@/utils/cx";
 
 export interface TourStep {
   id: string;
@@ -22,82 +35,63 @@ export interface TourStep {
 export const TOUR_STEPS: TourStep[] = [
   {
     id: "welcome",
-    title: "Welcome to Postern",
-    body: "A 30-second tour of your team inbox and all the new tools. Use Next and Back to move around.",
+    title: "Welcome! 🎉",
+    body: "A quick look at your team inbox and the tools that keep it moving",
   },
   {
     id: "mailboxes",
     title: "Mailboxes & groups",
-    body: "Pick a personal or shared group mailbox from the dropdown to switch context.",
+    body: "Switch between your personal inbox and shared group mailboxes here",
     target: '[data-tour="sidebar-mailboxes"]',
   },
   {
     id: "search",
     title: "Find anything",
-    body: "Search subjects, snippets and participants in the active mailbox.",
+    body: "Search subjects, snippets and people in the current mailbox",
     target: '[data-tour="mail-search"]',
   },
   {
     id: "categories",
     title: "AI-sorted categories",
-    body: "Primary is the default inbox view. Important, Social and Promotions show unread counts, while All mail and Spam live under Folders. Pick one to filter, or run Sort with AI on the current mailbox.",
+    body: "Primary is your default view. Others are sorted automatically when AI is set up",
     target: '[data-tour="sidebar-categories"]',
   },
   {
     id: "labels",
     title: "Your own labels",
-    body: "Create colour-coded labels, then file any thread under them from the thread view. Click a label here to filter the inbox.",
+    body: "Create colour-coded labels, then file threads under them from any conversation",
     target: '[data-tour="sidebar-labels"]',
   },
   {
     id: "compose",
     title: "Compose, schedule & refine",
-    body: "Use the rich editor for formatting, links and images, attach files, pick a signature, schedule it for later, or ask AI to refine the draft. Drafts save automatically.",
+    body: "Format, attach files, schedule for later, or refine with AI",
     target: '[data-tour="compose-button"]',
   },
   {
     id: "scheduled",
     title: "Scheduled sending",
-    body: "Messages waiting to go out live here. You can review and cancel them before they send; sent mail leaves the queue and stays in its thread.",
+    body: "Review or cancel messages waiting to send here",
     target: '[data-tour="sidebar-scheduled"]',
   },
   {
     id: "contacts",
     title: "Contacts",
-    body: "Manage your team address book. Recipients autocomplete as you type in the composer.",
+    body: "Manage your team address book. Recipients autocomplete as you type.",
     target: '[data-tour="sidebar-contacts"]',
   },
   {
     id: "settings",
     title: "Settings & AI provider",
-    body: "Open the Settings modal for signatures, labels, notifications, appearance and AI. Owners can connect any OpenAI-compatible API with a URL, key and model.",
+    body: "Configure signatures, notifications, appearance and AI",
     target: '[data-tour="sidebar-settings"]',
   },
   {
     id: "done",
     title: "You're all set",
-    body: "You can replay this tour any time from the sidebar. Enjoy Postern!",
+    body: "That's everything. Replay this tour any time from the sidebar",
   },
 ];
-
-interface Rect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-function toVisibleRect(r: DOMRect): Rect | null {
-  const inView =
-    r.width > 0 &&
-    r.height > 0 &&
-    r.right > 0 &&
-    r.bottom > 0 &&
-    r.left < window.innerWidth &&
-    r.top < window.innerHeight;
-  if (!inView) return null;
-  return { top: r.top, left: r.left, width: r.width, height: r.height };
-}
 
 interface TourState {
   startTour: () => void;
@@ -110,238 +104,378 @@ function tourStorageKey(userId: string): string {
   return `postern-tour-done:${userId}`;
 }
 
+const MOBILE_BREAKPOINT = 1024;
+let tourDrawerOpen = false;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function isVisibleElement(el: HTMLElement): boolean {
+  for (
+    let node: HTMLElement | null = el;
+    node && node !== document.body;
+    node = node.parentElement
+  ) {
+    const style = window.getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+  }
+
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function findVisible(selector: string): HTMLElement | null {
+  const matches = document.querySelectorAll<HTMLElement>(selector);
+  for (const el of matches) {
+    if (isVisibleElement(el)) return el;
+  }
+
+  return null;
+}
+
+/**
+ * Sidebar and compose buttons are rendered twice (desktop + mobile drawer),
+ * so return the one that is actually visible for the current viewport.
+ */
+function getStepTarget(step: TourStep): HTMLElement | null {
+  if (!step.target) return null;
+  if (step.id === "settings") {
+    return (
+      findVisible('[data-tour="sidebar-settings"]') ??
+      findVisible('[data-tour="sidebar-account"]')
+    );
+  }
+
+  return findVisible(step.target);
+}
+
+const STEP_SECTIONS: Record<string, string> = {
+  categories: "categories",
+  labels: "labels",
+  scheduled: "folders",
+  contacts: "folders",
+  settings: "account",
+};
+
+async function prepareStep(step: TourStep) {
+  if (typeof window === "undefined") return;
+  const isMobile = window.innerWidth < MOBILE_BREAKPOINT;
+  const wantsDrawer =
+    isMobile && Boolean(step.target?.includes('data-tour="sidebar-'));
+  const changed = tourDrawerOpen !== wantsDrawer;
+  tourDrawerOpen = wantsDrawer;
+  window.dispatchEvent(
+    new CustomEvent("postern:tour-sidebar", {
+      detail: { open: wantsDrawer },
+    }),
+  );
+  if (isMobile && changed) await wait(350);
+
+  const section = STEP_SECTIONS[step.id];
+  if (section) {
+    window.dispatchEvent(
+      new CustomEvent("postern:tour-section", {
+        detail: { section, open: true },
+      }),
+    );
+    await wait(60);
+  }
+}
+
+function closeTourDrawer() {
+  if (!tourDrawerOpen) return;
+  tourDrawerOpen = false;
+  window.dispatchEvent(
+    new CustomEvent("postern:tour-sidebar", { detail: { open: false } }),
+  );
+}
+
+function TourArrow({ placement, base, size }: ArrowRenderProps) {
+  const side = placement.split("-")[0];
+  const horizontal = side === "top" || side === "bottom";
+  const width = horizontal ? base : size;
+  const height = horizontal ? size : base;
+  const points =
+    side === "top"
+      ? `0,0 ${base / 2},${size} ${base},0`
+      : side === "bottom"
+        ? `${base},${size} ${base / 2},0 0,${size}`
+        : side === "left"
+          ? `0,0 ${size},${base / 2} 0,${base}`
+          : `${size},${base} ${size},0 0,${base / 2}`;
+  const edge =
+    side === "top"
+      ? `M0,0 L${base / 2},${size} L${base},0`
+      : side === "bottom"
+        ? `M0,${size} L${base / 2},0 L${base},${size}`
+        : side === "left"
+          ? `M0,0 L${size},${base / 2} L0,${base}`
+          : `M${size},${base} L0,${base / 2} L${size},0`;
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      aria-hidden="true"
+      style={{ display: "block", overflow: "visible" }}
+    >
+      <polygon points={points} fill="var(--color-background-primary-default)" />
+      <path
+        d={edge}
+        fill="none"
+        stroke="var(--color-border-button-default)"
+        strokeWidth={1}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+const joyrideSteps: Step[] = TOUR_STEPS.map((step, index) => ({
+  id: step.id,
+  target: step.target ? () => getStepTarget(step) : "body",
+  content: (
+    <div className="flex flex-col gap-5.5">
+      <div className="flex items-center gap-1 pe-6" aria-hidden>
+        {TOUR_STEPS.map((item, dotIndex) => (
+          <span
+            key={item.id}
+            className={cx(
+              "h-1.5 rounded-full transition-all",
+              dotIndex === index
+                ? "w-4 bg-accent-600"
+                : "w-1.5 bg-background-tertiary-hover",
+            )}
+          />
+        ))}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <h3 className="text-title-3-semibold text-text-primary">
+          {step.title}
+        </h3>
+        <p className="text-body-2-regular text-text-secondary">{step.body}</p>
+      </div>
+    </div>
+  ),
+  placement: step.target ? "auto" : "center",
+  buttons: ["back", "close", "primary", "skip"],
+  closeButtonAction: "close",
+  arrowBase: 24,
+  arrowSize: 12,
+  before: () => prepareStep(step),
+}));
+
 export function TourProvider({ children }: { children: ReactNode }) {
   const { user, loading: authLoading } = useAuth();
+  const { setCollapsed: setSidebarCollapsed } = useSidebar();
   const location = useLocation();
   const navigate = useNavigate();
-  const [active, setActive] = useState(false);
-  const [index, setIndex] = useState(0);
-  const [rect, setRect] = useState<Rect | null>(null);
-  const [viewport, setViewport] = useState({
-    w: typeof window !== "undefined" ? window.innerWidth : 1280,
-    h: typeof window !== "undefined" ? window.innerHeight : 800,
-  });
+  const [isRunning, setIsRunning] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
   const autoStarted = useRef(false);
 
   const finish = useCallback(() => {
-    setActive(false);
-    setRect(null);
+    setIsRunning(false);
+    setStepIndex(0);
+    closeTourDrawer();
     if (user) localStorage.setItem(tourStorageKey(user.id), "1");
   }, [user]);
 
   const startTour = useCallback(() => {
     autoStarted.current = true;
     navigate("/");
-    setIndex(0);
-    setActive(true);
-  }, [navigate]);
+    if (window.innerWidth >= MOBILE_BREAKPOINT) setSidebarCollapsed(false);
+    setStepIndex(0);
+    setIsRunning(true);
+  }, [navigate, setSidebarCollapsed]);
 
+  // Auto-start on first visit after auth.
   useEffect(() => {
     if (authLoading || !user || autoStarted.current) return;
     if (location.pathname !== "/") return;
     if (localStorage.getItem(tourStorageKey(user.id))) return;
     const t = window.setTimeout(() => {
       autoStarted.current = true;
-      setIndex(0);
-      setActive(true);
+      if (window.innerWidth >= MOBILE_BREAKPOINT) setSidebarCollapsed(false);
+      setStepIndex(0);
+      setIsRunning(true);
     }, 900);
     return () => window.clearTimeout(t);
-  }, [authLoading, user, location.pathname]);
+  }, [authLoading, user, location.pathname, setSidebarCollapsed]);
 
+  // Sidebar-targeted steps need the desktop sidebar expanded.
   useEffect(() => {
-    if (!active) return;
-    const step = TOUR_STEPS[index];
-    if (!step?.target) {
-      setRect(null);
-      return;
-    }
-    let cancelled = false;
-    let attempts = 0;
-    let retry: number | undefined;
-    const isSidebarTarget = Boolean(step.target?.includes('data-tour="sidebar-'));
-    const wantsDrawer = isSidebarTarget && window.innerWidth < 1024;
-    window.dispatchEvent(
-      new CustomEvent("postern:tour-sidebar", { detail: { open: wantsDrawer } }),
-    );
+    if (!isRunning) return;
+    const step = TOUR_STEPS[stepIndex];
+    if (!step?.target?.includes('data-tour="sidebar-')) return;
+    if (window.innerWidth >= MOBILE_BREAKPOINT) setSidebarCollapsed(false);
+  }, [isRunning, stepIndex, setSidebarCollapsed]);
 
-    const scrollTargetIntoView = () => {
-      const el = document.querySelector(step.target!) as HTMLElement | null;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const margin = 20;
-      const inView =
-        r.width > 0 &&
-        r.height > 0 &&
-        r.top >= margin &&
-        r.left >= margin &&
-        r.bottom <= window.innerHeight - margin &&
-        r.right <= window.innerWidth - margin;
-      if (!inView) {
-        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-      }
-    };
-
-    const measure = () => {
-      if (cancelled) return;
-      const el = document.querySelector(step.target!) as HTMLElement | null;
-      if (!el) {
-        setRect(null);
-        if (attempts < 18) {
-          attempts++;
-          retry = window.setTimeout(measure, 120);
-        }
+  const handleEvent = useCallback(
+    (data: EventData) => {
+      const { type, action, index } = data;
+      if (type === "tour:end" || action === "close" || action === "skip") {
+        finish();
         return;
       }
-      setRect(toVisibleRect(el.getBoundingClientRect()));
-    };
-
-    measure();
-    const scrollTimers = [
-      window.setTimeout(scrollTargetIntoView, wantsDrawer ? 380 : 80),
-      window.setTimeout(scrollTargetIntoView, wantsDrawer ? 760 : 420),
-    ];
-    const snap = () => {
-      const el = document.querySelector(step.target!) as HTMLElement | null;
-      if (!el) return;
-      setRect(toVisibleRect(el.getBoundingClientRect()));
-    };
-    const onResize = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
-      snap();
-    };
-    window.addEventListener("resize", onResize);
-    window.addEventListener("scroll", snap, true);
-    const tracker = window.setInterval(snap, 350);
-    const stopTracker = window.setTimeout(() => window.clearInterval(tracker), 2400);
-    return () => {
-      cancelled = true;
-      if (retry) window.clearTimeout(retry);
-      for (const timer of scrollTimers) window.clearTimeout(timer);
-      window.clearInterval(tracker);
-      window.clearTimeout(stopTracker);
-      window.removeEventListener("resize", onResize);
-      window.removeEventListener("scroll", snap, true);
-    };
-  }, [active, index]);
-
-  useEffect(() => {
-    if (!active) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        finish();
-      } else if (e.key === "ArrowRight") {
+      if (type !== "step:after") return;
+      if (action === "next") {
         if (index >= TOUR_STEPS.length - 1) finish();
-        else setIndex((i) => Math.min(i + 1, TOUR_STEPS.length - 1));
-      } else if (e.key === "ArrowLeft") {
-        setIndex((i) => Math.max(i - 1, 0));
+        else setStepIndex(index + 1);
+      } else if (action === "prev") {
+        setStepIndex(Math.max(0, index - 1));
       }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [active, index, finish]);
-
-  const step = active ? TOUR_STEPS[index] : null;
-  const isLast = index >= TOUR_STEPS.length - 1;
-  const tooltipWidth = Math.min(360, viewport.w - 32);
-  let tooltipTop = Math.round((viewport.h - 220) / 2);
-  let tooltipLeft = Math.round((viewport.w - tooltipWidth) / 2);
-  if (rect) {
-    const below = rect.top + rect.height + 16;
-    tooltipTop = below + 220 <= viewport.h ? below : Math.max(16, rect.top - 236);
-    tooltipLeft = Math.round(
-      Math.min(Math.max(16, rect.left), Math.max(16, viewport.w - tooltipWidth - 16))
-    );
-  }
+    },
+    [finish],
+  );
 
   return (
-    <TourContext.Provider value={{ startTour, active }}>
+    <TourContext.Provider value={{ startTour, active: isRunning }}>
       {children}
-      {active && step ? (
-        <>
-          <div className="fixed inset-0 z-[85]" aria-hidden />
-          {rect ? (
-            <div
-              className="tour-highlight"
-              style={{
-                top: rect.top - 4,
-                left: rect.left - 4,
-                width: rect.width + 8,
-                height: rect.height + 8,
-              }}
-            />
-          ) : (
-            <div className="tour-backdrop" aria-hidden />
-          )}
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Product tour"
-            className="tour-card-enter fixed z-[100] rounded-2xl border border-border-button-default bg-background-primary-default p-4 shadow-xl"
-            style={{ top: tooltipTop, left: tooltipLeft, width: tooltipWidth }}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-background-secondary-default text-text-primary">
-                  <RiCompass3Line className="size-4" aria-hidden />
-                </span>
-                <span className="text-caption-1-medium uppercase tracking-[0.08em] text-text-tertiary">
-                  Step {index + 1} of {TOUR_STEPS.length}
-                </span>
-              </div>
-              <button
-                onClick={finish}
-                aria-label="Skip tour"
-                className="rounded-lg p-1 text-foreground-icon-secondary hover:bg-background-secondary-hover"
-              >
-                <RiCloseLine className="size-4" aria-hidden />
-              </button>
-            </div>
-            <h2 className="mt-3 text-title-3-semibold text-text-primary">{step.title}</h2>
-            <p className="mt-1.5 text-body-regular text-text-secondary">{step.body}</p>
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                {TOUR_STEPS.map((s, i) => (
-                  <span
-                    key={s.id}
-                    className={
-                      "h-1.5 rounded-full transition-all " +
-                      (i === index
-                        ? "w-4 bg-accent-600"
-                        : "w-1.5 bg-background-tertiary-hover")
-                    }
-                  />
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                {index > 0 ? (
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    leadingIcon={RiArrowLeftLine}
-                    onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                  >
-                    Back
-                  </Button>
-                ) : (
-                  <Button variant="ghost" size="small" onClick={finish}>
-                    Skip
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  trailingIcon={isLast ? undefined : RiArrowRightLine}
-                  onClick={() => {
-                    if (isLast) finish();
-                    else setIndex((i) => Math.min(i + 1, TOUR_STEPS.length - 1));
-                  }}
-                >
-                  {isLast ? "Finish" : "Next"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </>
-      ) : null}
+      {isRunning && stepIndex === TOUR_STEPS.length - 1 && <TourConfetti />}
+      <Joyride
+        steps={joyrideSteps}
+        stepIndex={stepIndex}
+        run={isRunning}
+        onEvent={handleEvent}
+        continuous
+        arrowComponent={TourArrow}
+        locale={{
+          back: (
+            <span className="inline-flex items-center justify-center">
+              <RiArrowLeftLine className="size-4" aria-hidden />
+              <span className="sr-only">Back</span>
+            </span>
+          ),
+          close: "Close",
+          last: (
+            <span className="inline-flex items-center justify-center">
+              <RiCheckLine className="size-4" aria-hidden />
+              <span className="sr-only">Finish</span>
+            </span>
+          ),
+          next: (
+            <span className="inline-flex items-center justify-center">
+              <RiArrowRightLine className="size-4" aria-hidden />
+              <span className="sr-only">Next</span>
+            </span>
+          ),
+          skip: (
+            <span className="inline-flex items-center justify-center">
+              <RiSkipForwardLine className="size-4" aria-hidden />
+              <span className="sr-only">Skip</span>
+            </span>
+          ),
+        }}
+        styles={{
+          floater: {
+            filter: "none",
+          },
+          tooltip: {
+            width: "min(22rem, calc(100vw - 2rem))",
+            borderRadius: "20px",
+            border: "1px solid var(--color-border-button-default)",
+            backgroundColor: "var(--color-background-primary-default)",
+            color: "var(--color-text-primary)",
+            padding: "1.5rem",
+            fontFamily: "var(--font-body)",
+          },
+          tooltipContainer: {
+            textAlign: "start",
+            lineHeight: 1.4,
+          },
+          tooltipContent: {
+            paddingTop: 0,
+            paddingBottom: 0,
+          },
+          tooltipFooter: {
+            alignItems: "center",
+            display: "flex",
+            justifyContent: "flex-end",
+            gap: "0.5rem",
+            marginTop: "1.25rem",
+          },
+          tooltipFooterSpacer: {
+            flex: 1,
+            display: "flex",
+          },
+          overlay: {
+            backgroundColor:
+              "color-mix(in srgb, var(--color-neutral-950) 45%, transparent)",
+          },
+          spotlight: {
+            stroke: "var(--color-accent-500)",
+            strokeWidth: 2,
+          },
+          buttonPrimary: {
+            alignItems: "center",
+            background: "var(--gradient-button-primary-default)",
+            border: "none",
+            borderRadius: "9999px",
+            color: "var(--color-white)",
+            cursor: "pointer",
+            display: "inline-flex",
+            fontFamily: "var(--font-body)",
+            fontSize: "0.875rem",
+            fontWeight: 500,
+            height: "2.5rem",
+            justifyContent: "center",
+            lineHeight: 1,
+            padding: 0,
+            width: "2.5rem",
+          },
+          buttonBack: {
+            alignItems: "center",
+            backgroundColor: "var(--color-background-secondary-default)",
+            border: "1px solid var(--color-border-button-default)",
+            borderRadius: "9999px",
+            color: "var(--color-text-primary)",
+            cursor: "pointer",
+            display: "inline-flex",
+            fontFamily: "var(--font-body)",
+            fontSize: "0.875rem",
+            fontWeight: 500,
+            height: "2.5rem",
+            justifyContent: "center",
+            lineHeight: 1,
+            margin: 0,
+            padding: 0,
+            width: "2.5rem",
+          },
+          buttonSkip: {
+            alignItems: "center",
+            background: "transparent",
+            border: "1px solid var(--color-border-button-default)",
+            borderRadius: "9999px",
+            color: "var(--color-text-secondary)",
+            cursor: "pointer",
+            display: "inline-flex",
+            fontFamily: "var(--font-body)",
+            fontSize: "0.875rem",
+            fontWeight: 500,
+            height: "2.5rem",
+            justifyContent: "center",
+            lineHeight: 1,
+            padding: 0,
+            width: "2.5rem",
+          },
+          buttonClose: {
+            color: "var(--color-text-tertiary)",
+            background: "transparent",
+            border: "none",
+            padding: 0,
+            width: "0.75rem",
+            height: "0.75rem",
+            cursor: "pointer",
+            position: "absolute",
+            top: "1.25rem",
+            right: "auto",
+            insetInlineEnd: "1.25rem",
+          },
+        }}
+      />
     </TourContext.Provider>
   );
 }
